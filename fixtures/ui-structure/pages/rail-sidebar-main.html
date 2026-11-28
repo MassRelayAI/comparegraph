@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rail, sidebar, main</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px system-ui;height:100vh;display:flex;color:#222}
+#rail{width:56px;background:#111;color:#fff;display:flex;flex-direction:column;gap:12px;padding:12px 8px}
+#rail a{color:#fff;display:block;height:40px}
+#side{width:300px;border-right:1px solid #ddd;overflow-y:auto}#side ul{margin:0;padding:8px;list-style:none}#side li{height:56px;border-bottom:1px solid #eee;padding:8px}
+main{flex:1;overflow-y:auto;padding:24px}main .page{max-width:720px;height:2000px}
+@media (max-width:767px){body{display:block}#side{display:none}#rail{position:fixed;left:0;right:0;bottom:0;width:auto;height:56px;flex-direction:row;justify-content:space-around;padding:8px}main{height:calc(100vh - 56px)}}
+</style>
+<nav id="rail" aria-label="Primary"><a href="#h">Home</a><a href="#c">Chats</a><a href="#s">Search</a><a href="#p">Profile</a></nav>
+<aside id="side"><ul><li>Thread 1</li><li>Thread 2</li><li>Thread 3</li><li>Thread 4</li><li>Thread 5</li><li>Thread 6</li><li>Thread 7</li><li>Thread 8</li><li>Thread 9</li><li>Thread 10</li><li>Thread 11</li><li>Thread 12</li><li>Thread 13</li><li>Thread 14</li><li>Thread 15</li><li>Thread 16</li></ul></aside>
+<main><div class="page"><h1>Conversation</h1><p>Body</p></div></main></html>
