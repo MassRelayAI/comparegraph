@@ -7,6 +7,7 @@ pub mod relevance;
 pub mod retention;
 pub mod run;
 pub mod ui;
+pub mod ui_design;
 pub mod ui_graph;
 pub mod ui_nav;
 pub use evidence::{Confidence, Location};

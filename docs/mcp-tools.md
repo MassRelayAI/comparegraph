@@ -3,7 +3,7 @@
 The tools `comparegraph mcp` serves. [`catalog.json`](catalog.json) is the machine-readable source for the tool list and the error codes; `comparegraph catalog --check` fails when it drifts from the code.
 
 `comparegraph mcp` speaks JSON-RPC 2.0 over stdio, one object per line, protocol `2025-06-18`. Every tool returns the same
-envelope as the CLI. 41 tools: 40 read-only, one write (`comparegraph_claim`). The list is generated into
+envelope as the CLI. 44 tools: 43 read-only, one write (`comparegraph_claim`). The list is generated into
 [`docs/catalog.json`](catalog.json) and checked in CI by `comparegraph catalog --check`.
 
 | Tool | Answers | Key arguments |
@@ -32,6 +32,9 @@ envelope as the CLI. 41 tools: 40 read-only, one write (`comparegraph_claim`). T
 | `comparegraph_ui_graph` | UI evidence: a product's interaction graph (ui-graph/1): depth, orphans, dead actions, duplicate paths, cycles | `product`; optional `viewport`, `seat` |
 | `comparegraph_ui_path` | UI evidence: the shortest click path between two screens, bounded | `product`, `from`, `to`; optional `viewport`, `seat`, `max_len` |
 | `comparegraph_ui_graph_diff` | UI evidence: two interaction graphs (or `target`) compared by depth to each screen, orphans, dead actions | `ours`, `ref`; optional `viewport`, `seat`, `ref_seat`, `tree` |
+| `comparegraph_ui_structure` | UI evidence: design copies (ui-design/1) read as structure (ui-structure/1): nav placement, columns, master/detail, how details open, tokens, components, desktop-to-phone transitions | `product`; optional `screen`, `viewport` |
+| `comparegraph_ui_structure_diff` | UI evidence: two products compared by structure and transitions, in words | `ours`, `ref`; optional `screen` |
+| `comparegraph_ui_flow_map` | UI evidence: the recorded walk as screen, action, next screen with design copies attached; `out` writes one HTML page | `product`; optional `viewport`, `seat`, `out` |
 | `comparegraph_ui_nav_diff` | UI evidence: two menu trees compared in words | `ours`, `ref`; optional `viewport`, `seat`, `ref_seat` |
 | `comparegraph_ui_net_diff` | UI evidence: the requests two products make on the same screen, state and device: added, removed, changed (outcome or response shape). Reads the probe's `net.behaviour` / `net.shapes` / `net.completeness`; a truncated capture is never `unchanged` | `ours`, `ref`; optional `screen`, `state`, `device` |
 | `comparegraph_ui_owners` | UI evidence: the files of our web app that draw a registry screen (registry route -> JSX route table of the root repo -> page file -> render/import closure, ranked, with edge kind and route-match confidence); `route_unmapped` when no literal is found | `screen`; optional `product`, `depth`, `src`, `router` |
@@ -71,4 +74,4 @@ other keys stay open, so the schema is always a widening of the real answer). `t
 the text content. A failed call has `ok: false`, `data: null` and an `error` with `code`, `message`, optional `hint` and a machine-readable `recovery`
 (`{kind, operation?, retryable}`; `kind` is `fix_arguments`, `retry`, `run_command`, `inspect`, `choose_candidate` or `none`). The per-tool part is
 one line of `crates/comparegraph/src/application/output_schema.rs`; `tests/output_schema.rs` calls every tool on the fixtures and validates the real
-answer against the advertised schema. Together the 41 schemas are about 57 KB on the wire (the input schemas are about 27 KB).
+answer against the advertised schema. Together the 44 schemas are about 61 KB on the wire (the input schemas are about 27 KB).

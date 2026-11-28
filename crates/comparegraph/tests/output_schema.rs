@@ -219,6 +219,9 @@ fn calls() -> Vec<(&'static str, Value, usize)> {
         ("comparegraph_ui_graph", json!({"product":"clean"}), 1),
         ("comparegraph_ui_path", json!({"product":"clean","from":"room","to":"inbox"}), 1),
         ("comparegraph_ui_graph_diff", json!({"ours":"cluttered","ref":"clean"}), 1),
+        ("comparegraph_ui_structure", json!({"product":"nope"}), 0),
+        ("comparegraph_ui_structure_diff", json!({"ours":"nope","ref":"nope"}), 0),
+        ("comparegraph_ui_flow_map", json!({"product":"nope"}), 0),
         ("comparegraph_ui_journey", json!({"journey":"j1"}), 0),
         ("comparegraph_ui_coverage", json!({"run":"run-a"}), 0),
         ("comparegraph_ui_verify", json!({"run_a":"run-a","run_b":"run-b"}), 0),
@@ -325,5 +328,5 @@ fn the_advertised_schemas_are_compact_and_share_their_definitions() {
         assert!(s.len() <= 1700, "{} output schema is {} bytes", t["name"], s.len());
         assert!(t["outputSchema"]["$defs"].is_object());
     }
-    assert!(total <= 58_000, "all output schemas together are {total} bytes");
+    assert!(total <= 61_000, "all output schemas together are {total} bytes");
 }

@@ -29,6 +29,11 @@ pub const TABLET_MAX_ACTIONS: u64 = 12;
 /// ... the content starts within this many percent of the viewport height (E7 <= 0.25).
 pub const TABLET_CONTENT_START_PERCENT: u64 = 25;
 
+/// Design copies (ui-design/1): one larger than this is skipped and listed as invalid.
+pub const MAX_DESIGN_FILE: u64 = super::ui_structure::MAX_DESIGN_FILE;
+/// Edges drawn in a flow map; the rest are counted in a limitation.
+pub const MAX_FLOW_EDGES: u64 = super::ui_structure::MAX_FLOW_EDGES as u64;
+
 struct Limit {
     name: &'static str,
     value: u64,
@@ -38,6 +43,7 @@ struct Limit {
 }
 fn table() -> Vec<Limit> {
     use crate::domain::ui::{DHASH_MAX_DISTANCE, METRIC_COUNT};
+    use crate::domain::ui_design::{COMPONENT_MIN_REPEAT, TOKEN_TOP};
     use crate::domain::ui_graph::MAX_GRAPH_NODES;
     vec![
         Limit { name: "DEFAULT_MAX_NODES", value: DEFAULT_MAX_NODES as u64, unit: "files", control: "--max-nodes", when_hit: "limitation `truncated` (data: control, value, max); a verify that stopped early FAILS with `incomplete_comparison`" },
@@ -54,6 +60,10 @@ fn table() -> Vec<Limit> {
         Limit { name: "TABLET_MAX_NAV_COLUMNS", value: TABLET_MAX_NAV_COLUMNS, unit: "columns", control: "archetypes.json `tablet` column", when_hit: "not a cap: E1 of a tablet capture is judged <= N when the archetype has no `tablet` column (limitSource `tablet-default`)" },
         Limit { name: "TABLET_MAX_ACTIONS", value: TABLET_MAX_ACTIONS, unit: "actions", control: "archetypes.json `tablet` column", when_hit: "not a cap: E4 of a tablet capture is judged <= N when the archetype has no `tablet` column (limitSource `tablet-default`)" },
         Limit { name: "TABLET_CONTENT_START_PERCENT", value: TABLET_CONTENT_START_PERCENT, unit: "percent of viewport height", control: "archetypes.json `tablet` column", when_hit: "not a cap: E7 of a tablet capture is judged <= N/100 when the archetype has no `tablet` column (limitSource `tablet-default`)" },
+        Limit { name: "MAX_DESIGN_FILE", value: MAX_DESIGN_FILE, unit: "bytes", control: "none", when_hit: "the design copy is skipped and listed as `invalid_evidence`" },
+        Limit { name: "MAX_FLOW_EDGES", value: MAX_FLOW_EDGES, unit: "edges", control: "none", when_hit: "limitation `truncated` names how many edges the flow map did not draw" },
+        Limit { name: "COMPONENT_MIN_REPEAT", value: COMPONENT_MIN_REPEAT as u64, unit: "siblings", control: "none", when_hit: "not a cap: sibling subtrees of one shape repeated fewer times are not listed as a component" },
+        Limit { name: "TOKEN_TOP", value: TOKEN_TOP as u64, unit: "values per token kind", control: "none", when_hit: "not a cap: the design tokens list the most used values only" },
         Limit { name: "DHASH_MAX_DISTANCE", value: DHASH_MAX_DISTANCE as u64, unit: "bits", control: "none", when_hit: "not a cap: image dHash distance above it is a `verify` difference" },
         Limit { name: "METRIC_COUNT", value: METRIC_COUNT as u64, unit: "metrics", control: "none", when_hit: "not a cap: the number of E metrics a capture is scored on" },
     ]

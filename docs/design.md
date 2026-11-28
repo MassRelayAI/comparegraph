@@ -208,6 +208,19 @@ Schemas as the catalog (`docs/catalog.json`, generated from `contracts/`), so Cl
 Hermes or a shell script read the same shape. A refusal is `{"ok":false,"error":{"code":"no_resolving_location","message":"…","hint":"…"}}`
 with a stable `code` list in the catalog.
 
+## 9d. UI structure - the design copy and what is derived from it (CMP-UI-1, 2026-11-28)
+Measures where the navigation sits, how the page splits into columns and panes, and how that changes from desktop to phone. Files only, like 9c:
+`ui/<product>/design/<screen>-<viewport>-<seat>.json` (`ui-design/1`): every laid-out element with parent, tag, role, id, `aria-controls`, a short name, its box
+(x, y, w, h at scroll 0), computed `position`, whether it scrolls on its own, and a few computed styles; a screenshot reference; a `completeness` block (nodes seen and kept,
+truncation, what a capture cannot see). `tools/ui/design-capture.mjs` takes it with the DevTools DOM snapshot; the engine never opens a browser.
+`ui structure` derives `ui-structure/1` from landmarks and geometry only: overlays (`dialog`, `[popover]`, menus: popover / sheet / modal), columns (tall boxes side by side: rail,
+sidebar, list-pane, main, detail-pane), bars (full-width strips on the top or bottom edge: topbar, bottombar). Each region records kind, edge, box, share of the viewport, own
+scroll and whether a visible `aria-controls` toggle makes it collapsible. The summary holds `navPlacement` (top, bottom, left-rail, left-sidebar, none), `navColumns`, `contentColumns`,
+`masterDetail`, `contentMaxWidth`, `detailsOpen`. Per screen, the widest desktop and the narrowest phone capture give `transitions` (rail to bottom bar, sidebar or list to its own screen,
+popover to sheet, top tabs to bottom tabs or hidden). `ui structure-diff --ours --ref` lists the differences plainly; `ui flow-map` draws the recorded walk (ui-graph/1) with the captures
+attached. `archetypes.json` may carry `archetypes.<name>.structure.<desktop|phone>` (`navColumns`, `contentColumns` as `<=N`/`>=N`/`=N`, `navPlacement` list, `masterDetail` bool): judged beside
+E1..E14, never instead of them. Not measured: closed shadow roots, cross-origin frames, canvas, hover-only UI, states a walk did not open; a capture says so in `completeness`.
+
 ## 9c. UI evidence - files, not schema (CMP-UI-1, 2026-11-12)
 A product's screens, menus and journeys are compared as files under a root directory (`--ui-root`, default `--root`); the store and
 `store/schema.sql` are untouched and nothing is added to `Cargo.toml`. A capture lives elsewhere (a Playwright probe); the engine only
@@ -279,7 +292,7 @@ no new dependency (decisions.md, "Store safety").
 ## 9e. REA parity (lane REA-CG, 2026-11-12)
 
 Against REA (MIT, commit a016743; massrelay `REA-ADOPTION-MAP.md` section 0) CompareGraph had three gaps that mattered:
-- **Output schemas.** Every MCP tool advertises a compact `outputSchema` (the envelope with the tool's `verb` and typed `data` keys, a widening of the real answer) and answers with `structuredContent`. See `docs/mcp-tools.md`; `catalog --check` covers them; `tests/output_schema.rs` validates the real answer of all 41 tools.
+- **Output schemas.** Every MCP tool advertises a compact `outputSchema` (the envelope with the tool's `verb` and typed `data` keys, a widening of the real answer) and answers with `structuredContent`. See `docs/mcp-tools.md`; `catalog --check` covers them; `tests/output_schema.rs` validates the real answer of all 44 tools.
 - **Error recovery.** `error.recovery = {kind, operation?, retryable}` for every error code (`RECOVERY`), listed in the catalog as `error_recovery`.
 - **UI to code join.** `ui owners` and `ui screens-of` (CMP-UI-LOOP round 3) join a registry screen to the files of the root repo's web app: registry route -> JSX route table (nested paths joined, layouts kept) -> page file -> render/import closure, depth-bounded. Deterministic text reads over the stored root graph's file list; a route with no literal is `route_unmapped`, never guessed. See `docs/commands.md`.
 - **Network behaviour.** `ui net-diff` compares the probe's `net.behaviour` (`net-behaviour/1`: fingerprinted transactions), `net.shapes` and `net.completeness` (the REA completeness ledger). `ui verify` treats a truncated capture as an incomplete comparison.

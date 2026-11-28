@@ -171,6 +171,12 @@ fn tools_base() -> Vec<Value> {
             "product":{"type":"string"}, "from":{"type":"string"}, "to":{"type":"string"}, "viewport":{"type":"string"}, "seat":{"type":"string"}, "max_len":{"type":"integer","minimum":1,"maximum":20} }), &["product", "from", "to"])),
         tool("comparegraph_ui_graph_diff", "UI evidence: two interaction graphs compared: depth to each comparable screen, orphans, dead actions. ref may be `target` (built from target-nav.json).", ui_schema(json!({
             "ours":{"type":"string"}, "ref":{"type":"string"}, "viewport":{"type":"string"}, "seat":{"type":"string"}, "ref_seat":{"type":"string"}, "tree":{"type":"string","description":"target tree: app | router | console"} }), &["ours", "ref"])),
+        tool("comparegraph_ui_structure", "UI evidence: a product's design copies (ui-design/1) read as structure (ui-structure/1): navigation placement (top, bottom, left-rail, left-sidebar, none), columns before and in the content, master/detail, how details open, regions with edge, share, own scroll, design tokens, component inventory, and the transitions from the widest desktop to the narrowest phone capture of each screen.", ui_schema(json!({
+            "product":{"type":"string"}, "screen":{"type":"string"}, "viewport":{"type":"string"} }), &["product"])),
+        tool("comparegraph_ui_structure_diff", "UI evidence: two products' screens compared by structure in plain words: navigation placement, column counts, master/detail, how details open, region widths, and what each region became on the phone. Only screens both sides captured.", ui_schema(json!({
+            "ours":{"type":"string"}, "ref":{"type":"string"}, "screen":{"type":"string"} }), &["ours", "ref"])),
+        tool("comparegraph_ui_flow_map", "UI evidence: the recorded walk of a product as a map of screen, action label, next screen, with each screen's design copies attached and a mermaid source; out writes one HTML page.", ui_schema(json!({
+            "product":{"type":"string"}, "viewport":{"type":"string"}, "seat":{"type":"string"}, "out":{"type":"string","description":"write a one-page HTML overview here"} }), &["product"])),
         tool("comparegraph_ui_journey", "UI evidence: a journey per product: completed, partial at step N, or n/a with the reason, and screens, clicks, decisions, waits, dead ends, time to first useful thing.", ui_schema(json!({
             "journey":{"type":"string"}, "products":{"type":"string","description":"comma list"} }), &["journey"])),
         tool("comparegraph_ui_coverage", "UI evidence: the coverage table of a run (captured / n/a / failed per product); a blank cell makes the run incomplete and is listed.", ui_schema(json!({"run":{"type":"string"}}), &["run"])),
@@ -268,6 +274,9 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
             "comparegraph_ui_coverage" => &["run", "ui_root", "max_nodes"],
             "comparegraph_ui_verify" => &["run_a", "run_b", "root_a", "root_b", "integrity", "ui_root", "max_nodes"],
             "comparegraph_ui_limits" => &["ui_root", "max_nodes"],
+            "comparegraph_ui_structure" => &["product", "screen", "viewport", "ui_root", "max_nodes"],
+            "comparegraph_ui_structure_diff" => &["ours", "ref", "screen", "ui_root", "max_nodes"],
+            "comparegraph_ui_flow_map" => &["product", "viewport", "seat", "out", "ui_root", "max_nodes"],
             _ => return Err(format!("unknown tool {name}")),
         },
         "comparegraph_claim" => &[
@@ -475,6 +484,9 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
                 "comparegraph_ui_journey" => UiCmd::Journey { journey: req(a, "journey")?, products: s("products")? },
                 "comparegraph_ui_coverage" => UiCmd::Coverage { run: req(a, "run")? },
                 "comparegraph_ui_limits" => UiCmd::Limits,
+                "comparegraph_ui_structure" => UiCmd::Structure { product: req(a, "product")?, screen: s("screen")?, viewport: s("viewport")? },
+                "comparegraph_ui_structure_diff" => UiCmd::StructureDiff { ours: req(a, "ours")?, refp: req(a, "ref")?, screen: s("screen")? },
+                "comparegraph_ui_flow_map" => UiCmd::FlowMap { product: req(a, "product")?, viewport: s("viewport")?, seat: s("seat")?, out: s("out")?.map(std::path::PathBuf::from) },
                 _ => UiCmd::Verify { run_a: s("run_a")?, run_b: s("run_b")?, root_a: s("root_a")?.map(PathBuf::from), root_b: s("root_b")?.map(PathBuf::from), integrity: flag("integrity")? },
             };
             Cmd::Ui {

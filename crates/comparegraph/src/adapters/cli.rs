@@ -195,6 +195,33 @@ pub enum UiCmd {
         #[arg(long)]
         tree: Option<String>,
     },
+    /// The design copy of a product read as structure (ui-structure/1): navigation placement, columns, master/detail, how details open, tokens, components, and the desktop-to-phone transitions
+    Structure {
+        product: String,
+        #[arg(long)]
+        screen: Option<String>,
+        #[arg(long)]
+        viewport: Option<String>,
+    },
+    /// Two products' structure compared per screen: placement, columns, master/detail, details, and what each region became on the phone
+    StructureDiff {
+        #[arg(long)]
+        ours: String,
+        #[arg(long = "ref")]
+        refp: String,
+        #[arg(long)]
+        screen: Option<String>,
+    },
+    /// The recorded walk as a map (screen, action, next screen) with the design copies attached; `--out FILE.html` writes one page with a mermaid overview
+    FlowMap {
+        product: String,
+        #[arg(long)]
+        viewport: Option<String>,
+        #[arg(long)]
+        seat: Option<String>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// A journey per product: completed / partial at step N / n/a, and its numbers
     Journey {
         journey: String,
@@ -988,6 +1015,9 @@ fn verb_of(c: &Cmd) -> &'static str {
             UiCmd::Graph { .. } => "ui-graph",
             UiCmd::Path { .. } => "ui-path",
             UiCmd::GraphDiff { .. } => "ui-graph-diff",
+            UiCmd::Structure { .. } => "ui-structure",
+            UiCmd::StructureDiff { .. } => "ui-structure-diff",
+            UiCmd::FlowMap { .. } => "ui-flow-map",
             UiCmd::Journey { .. } => "ui-journey",
             UiCmd::Coverage { .. } => "ui-coverage",
             UiCmd::Verify { .. } => "ui-verify",
@@ -1242,7 +1272,7 @@ pub fn envelope_for(cli: &Cli) -> Envelope {
             let conf = if matches!(
                 cli.cmd,
                 Cmd::Check { .. } | Cmd::Claims { .. } | Cmd::Matrix { .. } | Cmd::Governance { .. } | Cmd::Delta { .. } | Cmd::Health { .. }
-                    | Cmd::Ui { what: UiCmd::Diff { .. } | UiCmd::Matrix { .. } | UiCmd::NavDiff { .. } | UiCmd::NetDiff { .. } | UiCmd::GraphDiff { .. } | UiCmd::Verify { .. }, .. }
+                    | Cmd::Ui { what: UiCmd::Diff { .. } | UiCmd::Matrix { .. } | UiCmd::NavDiff { .. } | UiCmd::NetDiff { .. } | UiCmd::GraphDiff { .. } | UiCmd::Verify { .. } | UiCmd::StructureDiff { .. }, .. }
             ) {
                 "derived"
             } else if matches!(cli.cmd, Cmd::Claim { .. }) {
@@ -1913,6 +1943,9 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
                 UiCmd::Graph { product, viewport, seat } => crate::application::ui_graph::graph(ur, m, product, vp(viewport), vp(seat))?,
                 UiCmd::Path { product, from, to, viewport, seat, max_len } => crate::application::ui_graph::path(ur, m, product, from, to, vp(viewport), vp(seat), *max_len)?,
                 UiCmd::GraphDiff { ours, refp, viewport, seat, ref_seat, tree } => crate::application::ui_graph::graph_diff(ur, m, ours, refp, vp(viewport), vp(seat), vp(ref_seat), vp(tree))?,
+                UiCmd::Structure { product, screen, viewport } => crate::application::ui_structure::structure(ur, m, product, vp(screen), vp(viewport))?,
+                UiCmd::StructureDiff { ours, refp, screen } => crate::application::ui_structure::structure_diff_verb(ur, m, ours, refp, vp(screen))?,
+                UiCmd::FlowMap { product, viewport, seat, out } => crate::application::ui_structure::flow_map(ur, m, product, vp(viewport), vp(seat), out.as_deref())?,
                 UiCmd::Journey { journey, products } => {
                     let ps: Vec<String> = products.as_deref().map(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default();
                     u::journey(ur, journey, &ps, o)?

@@ -376,6 +376,8 @@ mod limits {
             ("domain/ui.rs", include_str!("../src/domain/ui.rs")),
             ("domain/ui_nav.rs", include_str!("../src/domain/ui_nav.rs")),
             ("domain/ui_graph.rs", include_str!("../src/domain/ui_graph.rs")),
+            ("domain/ui_design.rs", include_str!("../src/domain/ui_design.rs")),
+            ("application/ui_structure.rs", include_str!("../src/application/ui_structure.rs")),
         ] {
             for l in src.lines() {
                 let t = l.trim_start().trim_start_matches("pub ").trim_start_matches("pub(crate) ");
