@@ -52,6 +52,8 @@ pub enum EdgeKind {
     Extends,
     Tests,
     RoutesTo,
+    /// a client call (fetch, an api helper) to the route node it names, matched by normalized path (confidence 0.5)
+    CallsRoute,
 }
 
 impl EdgeKind {
@@ -64,6 +66,7 @@ impl EdgeKind {
             Self::Extends => "extends",
             Self::Tests => "tests",
             Self::RoutesTo => "routes_to",
+            Self::CallsRoute => "calls_route",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -75,6 +78,7 @@ impl EdgeKind {
             "extends" => Self::Extends,
             "tests" => Self::Tests,
             "routes_to" => Self::RoutesTo,
+            "calls_route" => Self::CallsRoute,
             _ => return None,
         })
     }
@@ -139,6 +143,7 @@ mod tests {
             EdgeKind::Extends,
             EdgeKind::Tests,
             EdgeKind::RoutesTo,
+            EdgeKind::CallsRoute,
         ] {
             assert_eq!(EdgeKind::parse(k.as_str()), Some(k));
         }

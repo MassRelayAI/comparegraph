@@ -109,10 +109,15 @@ fn tools_base() -> Vec<Value> {
             "repo": {"type":"string"}, "family": {"type":"string"}, "feature": {"type":"string"}, "history": {"type":"boolean"} }), &[])),
         tool("comparegraph_matrix", "Active features of a family against every clone: verdicts, prevalence, gaps and differentiators. A clone whose relatedness shows `not run` has no stored band; relate=true scores those first (writes bands).", schema(json!({
             "family": {"type":"string"}, "relate": {"type":"boolean","description":"score comparators with no stored relatedness band before building the matrix, default false"},
-            "reach": {"type":"string","enum":["reached","unreached","unknown"],"description":"only the rows with a cell whose latest claim has this reach"} }), &["family"])),
+            "reach": {"type":"string","enum":["reached","unreached","unknown"],"description":"only the rows with a cell whose latest claim has this reach"},
+            "layer": {"type":"string","enum":["backend","web","phone"],"description":"each cell is this layer's claim only"} }), &["family"])),
+        tool("comparegraph_parity", "Web against phone per feature for one clone (default the root): each layer's status under the surface rule (only `real` is has) and the features where the front ends differ.", schema(json!({
+            "family": {"type":"string"}, "repo": {"type":"string"} }), &["family"])),
         tool("comparegraph_claim", "WRITE: record a claim (has|partial|none|unknown) about a feature in a clone. author is required; has/partial need at least one citation in `at` (path:start-end) that resolves now; none needs `searched` terms that name the feature and find nothing, or find hits that you list in `read_hits` after reading each.", schema(json!({
             "repo": {"type":"string"}, "feature": {"type":"string"}, "family": {"type":"string","description":"disambiguates a feature id that exists in several families"},
             "verdict": {"type":"string","enum":["has","partial","none","unknown"]},
+            "surface": {"type":"string","enum":["real","sample","mockup","missing"],"description":"our side's evidence tag; only real counts as has in a matrix"},
+            "layer": {"type":"string","enum":["backend","web","phone"],"description":"the layer this claim speaks for; supersedes only that layer's earlier claim"},
             "author": {"type":"string","description":"who makes the claim; required"},
             "at": {"type":"array","items":{"type":"string"},"description":"citations, path:start-end or path:line, relative to the clone"},
             "searched": {"type":"string","description":"terms the absence was checked with (none)"},
@@ -254,7 +259,8 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
         "comparegraph_absent_check" => &["repo", "family", "feature", "searched", "include_non_code"],
         "comparegraph_relate" => &["repo", "family"],
         "comparegraph_claims" => &["repo", "family", "feature", "history"],
-        "comparegraph_matrix" => &["family", "relate", "reach"],
+        "comparegraph_matrix" => &["family", "relate", "reach", "layer"],
+        "comparegraph_parity" => &["family", "repo"],
         n if n.starts_with("comparegraph_ui_") => match n {
             "comparegraph_ui_products" => &["ui_root", "max_nodes"],
             "comparegraph_ui_screens" | "comparegraph_ui_system" => &["product", "ui_root", "max_nodes"],
@@ -280,7 +286,7 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
             _ => return Err(format!("unknown tool {name}")),
         },
         "comparegraph_claim" => &[
-            "repo", "feature", "family", "verdict", "author", "at", "searched", "read_hits", "note", "ref",
+            "repo", "feature", "family", "verdict", "author", "at", "searched", "read_hits", "note", "ref", "surface", "layer",
         ],
         _ => return Err(format!("unknown tool {name}")),
     };
@@ -508,7 +514,9 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
                 Some(_) => return Err("relate must be a boolean".into()),
             },
             reach: str_arg(a, "reach")?,
+            layer: str_arg(a, "layer")?,
         },
+        "comparegraph_parity" => Cmd::Parity { family: req(a, "family")?, repo: str_arg(a, "repo")? },
         "comparegraph_claim" => {
             if a.get("ref").is_some_and(|v| !v.is_null()) {
                 return Err("claims record a repository's head; a ref run (build --ref) is only for delta".into());
@@ -563,6 +571,8 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
                 allow_comment: false,
                 out_of_subset: None,
                 no_reach: false,
+                surface: str_arg(a, "surface")?,
+                layer: str_arg(a, "layer")?,
                 expect_literal: false,
                 reanchor: false,
                 dry_run: false,

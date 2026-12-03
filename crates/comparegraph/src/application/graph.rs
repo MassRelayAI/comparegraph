@@ -64,11 +64,13 @@ pub fn parse_kinds(s: &str) -> Result<Vec<EdgeKind>> {
                 | EdgeKind::Extends
                 | EdgeKind::Implements
                 | EdgeKind::Imports
+                | EdgeKind::RoutesTo
+                | EdgeKind::CallsRoute
                 | EdgeKind::Tests),
             ) => v.push(e),
             _ => {
                 return Err(AppError::InvalidArguments(format!(
-                    "unknown edge kind {k} (calls|extends|implements|imports|tests)"
+                    "unknown edge kind {k} (calls|extends|implements|imports|routes_to|calls_route|tests)"
                 )))
             }
         }
@@ -630,6 +632,8 @@ pub fn impact(root: &Path, repo: &str, o: &ImpactOpts) -> Result<Value> {
         EdgeKind::Extends,
         EdgeKind::Implements,
         EdgeKind::Imports,
+        EdgeKind::RoutesTo,
+        EdgeKind::CallsRoute,
     ];
     let (v, truncated) = bfs(&mut c, &starts, Direction::Callers, &kinds, o.min_conf, o.depth, o.max_nodes)?;
     c.load_reached(&v)?;
@@ -784,7 +788,7 @@ fn referenced(store: &Store, run_id: i64, min_conf: f64, test_callers: bool) -> 
         "SELECT e.target_node_id, e.kind, CASE WHEN s.kind = ?3 THEN s.path END, CASE WHEN s.kind = ?3 THEN s.provider_ref END, \
                 s.kind = ?4, CASE WHEN substr(s.name, 1, 10) = 'describe: ' THEN s.path END, CASE WHEN ?5 THEN NULL ELSE s.path END \
          FROM edge e JOIN node s ON s.id = e.source_node_id \
-         WHERE e.run_id = ?1 AND e.confidence >= ?2 AND e.kind IN ('calls','extends','implements') AND e.source_node_id <> e.target_node_id",
+         WHERE e.run_id = ?1 AND e.confidence >= ?2 AND e.kind IN ('calls','extends','implements','routes_to','calls_route') AND e.source_node_id <> e.target_node_id",
     )?;
     let mut called = HashSet::new();
     let mut referenced = HashSet::new();
@@ -814,7 +818,7 @@ fn referenced(store: &Store, run_id: i64, min_conf: f64, test_callers: bool) -> 
             }
         }
         referenced.insert(t);
-        if k == EdgeKind::Calls.as_str() {
+        if k == EdgeKind::Calls.as_str() || k == EdgeKind::RoutesTo.as_str() {
             called.insert(t);
         }
     }
@@ -966,8 +970,25 @@ pub fn dead_code(root: &Path, repo: &str, limit: usize, cursor: Option<&str>, mi
             b
         },
     )?;
+    // route nodes no client call names (webhooks, health checks and server-to-server doors are live without one: a list to read, not a verdict)
+    let routes_without_client: Vec<Value> = {
+        let conn = c.store.conn();
+        let mut st = conn.prepare(&format!(
+            "SELECT {NODE_COLS} FROM node n WHERE n.run_id=?1 AND n.kind='route' AND NOT EXISTS              (SELECT 1 FROM edge e WHERE e.run_id=?1 AND e.target_node_id=n.id AND e.kind='calls_route' AND e.confidence >= ?2) ORDER BY n.qualified_name"
+        ))?;
+        let rows = st.query_map(params![c.run_id, min_conf], node_from_row)?;
+        let mut v = vec![];
+        for n in rows {
+            v.push(brief(&n?));
+        }
+        v
+    };
+    let mut out_json = json!({ "repo": c.repo, "items": items, "page": pg });
+    if !routes_without_client.is_empty() {
+        out_json["routes_without_client"] = json!({ "total": routes_without_client.len(), "items": routes_without_client.iter().take(limit.clamp(1, 500)).collect::<Vec<_>>() });
+    }
     Ok(answer(
-        json!({ "repo": c.repo, "items": items, "page": pg }),
+        out_json,
         0,
         vec![Limitation::new(
             "dynamic_dispatch_invisible",

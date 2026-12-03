@@ -183,7 +183,7 @@ pub fn export_csv(root: &Path, repo: Option<&str>, out: &Path) -> Result<Value> 
     let mut cl = super::claim::claims(root, repo, None, None, false)?;
     cl.sort_by(|a, b| (&a.repo, &a.feature, &a.created_at, a.id).cmp(&(&b.repo, &b.feature, &b.created_at, b.id)));
     let mut body = String::new();
-    csv_row(&mut body, &s(&["id", "repo", "family", "feature", "verdict", "confidence", "author", "created_at", "supersedes_id", "note", "locations"]));
+    csv_row(&mut body, &s(&["id", "repo", "family", "feature", "verdict", "confidence", "author", "created_at", "supersedes_id", "note", "locations", "surface", "layer"]));
     for c in &cl {
         let locs: Vec<String> = c
             .locations
@@ -194,6 +194,7 @@ pub fn export_csv(root: &Path, repo: Option<&str>, out: &Path) -> Result<Value> 
             c.id.to_string(), c.repo.clone(), c.family.clone(), c.feature.clone(), c.verdict.clone(),
             c.confidence.clone(), c.author.clone(), c.created_at.clone(),
             c.supersedes_id.map(|i| i.to_string()).unwrap_or_default(), c.note.clone(), locs.join(";"),
+            c.surface.clone().unwrap_or_default(), c.layer.clone().unwrap_or_default(),
         ]);
     }
     files.push(write_file(out, "claims.csv", &body)?);

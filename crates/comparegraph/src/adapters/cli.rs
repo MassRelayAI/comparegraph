@@ -791,6 +791,12 @@ pub enum Cmd {
         /// skip the reach walk: the has/partial claim records no reach
         #[arg(long = "no-reach")]
         no_reach: bool,
+        /// the surface tag of our side's evidence: real | sample | mockup | missing (only `real` counts as `has` in a matrix)
+        #[arg(long)]
+        surface: Option<String>,
+        /// the layer this claim speaks for: backend | web | phone (one claim per layer; each supersedes only its own layer)
+        #[arg(long)]
+        layer: Option<String>,
     },
     /// Latest claim per (clone, feature); --history lists every row with its supersede chain
     Claims {
@@ -857,6 +863,15 @@ pub enum Cmd {
         /// only the rows with a cell whose latest claim has this reach: reached | unreached | unknown
         #[arg(long)]
         reach: Option<String>,
+        /// each cell is this layer's claim only: backend | web | phone (default: the layerless claim, else backend, web, phone)
+        #[arg(long)]
+        layer: Option<String>,
+    },
+    /// Web against phone, per feature, for one clone (default the root): where the two front ends differ
+    Parity {
+        family: String,
+        #[arg(long)]
+        repo: Option<String>,
     },
     /// Read and compare UI evidence files (screens, menus, journeys, runs): `ui products|screens|show|diff|matrix|system|flow|nav|nav-diff|net-diff|owners|screens-of|journey|coverage|verify`
     Ui {
@@ -999,6 +1014,7 @@ fn verb_of(c: &Cmd) -> &'static str {
         Cmd::Decide { .. } => "decide",
         Cmd::Decisions { .. } => "decisions",
         Cmd::Matrix { .. } => "matrix",
+        Cmd::Parity { .. } => "parity",
         Cmd::Ui { what, .. } => match what {
             UiCmd::Products => "ui-products",
             UiCmd::Screens { .. } => "ui-screens",
@@ -1148,10 +1164,10 @@ fn run_batch_cli(cli: &Cli, path: &str) -> i32 {
     use std::io::BufRead;
     let verb = verb_of(&cli.cmd);
     let stray = match &cli.cmd {
-        Cmd::Claim { repo, feature, verdict, author, family, at, searched, read_hits, note, at_commit, anchor, expect, allow_comment, out_of_subset, no_reach, expect_literal, .. } => {
+        Cmd::Claim { repo, feature, verdict, author, family, at, searched, read_hits, note, at_commit, anchor, expect, allow_comment, out_of_subset, no_reach, expect_literal, surface, layer, .. } => {
             !(repo.is_none() && feature.is_none() && verdict.is_none() && author.is_none()
                 && family.is_none() && at.is_empty() && searched.is_none() && read_hits.is_empty() && note.is_none())
-                || at_commit.is_some() || !anchor.is_empty() || !expect.is_empty() || *allow_comment || out_of_subset.is_some() || *no_reach || *expect_literal
+                || at_commit.is_some() || !anchor.is_empty() || !expect.is_empty() || *allow_comment || out_of_subset.is_some() || *no_reach || *expect_literal || surface.is_some() || layer.is_some()
         }
         Cmd::Decide { repo, disposition, why, by, feature, family, git_ref, commit, bundle, summary_from_delta, base, .. } => {
             !(repo.is_none() && disposition.is_none() && why.is_none() && by.is_none()
@@ -1271,7 +1287,7 @@ pub fn envelope_for(cli: &Cli) -> Envelope {
         Ok(v) => {
             let conf = if matches!(
                 cli.cmd,
-                Cmd::Check { .. } | Cmd::Claims { .. } | Cmd::Matrix { .. } | Cmd::Governance { .. } | Cmd::Delta { .. } | Cmd::Health { .. }
+                Cmd::Check { .. } | Cmd::Claims { .. } | Cmd::Matrix { .. } | Cmd::Parity { .. } | Cmd::Governance { .. } | Cmd::Delta { .. } | Cmd::Health { .. }
                     | Cmd::Ui { what: UiCmd::Diff { .. } | UiCmd::Matrix { .. } | UiCmd::NavDiff { .. } | UiCmd::NetDiff { .. } | UiCmd::GraphDiff { .. } | UiCmd::Verify { .. } | UiCmd::StructureDiff { .. }, .. }
             ) {
                 "derived"
@@ -1792,6 +1808,8 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
             expect_literal,
             reanchor,
             dry_run,
+            surface: _,
+            layer: _,
         } if *reanchor => {
             let _ = (verdict, at, searched, read_hits, note, at_commit, anchor, expect, allow_comment, out_of_subset, expect_literal);
             serde_json::to_value(crate::application::claim::reanchor(
@@ -1826,6 +1844,8 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
             expect_literal,
             reanchor: _,
             dry_run,
+            surface,
+            layer,
         } => {
             if *dry_run {
                 return Err(AppError::InvalidArguments("--dry-run applies to claim --batch and claim --reanchor".into()));
@@ -1852,6 +1872,8 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
                     allow_comment: *allow_comment,
                     out_of_subset: out_of_subset.as_deref(),
                     no_reach: *no_reach,
+                    surface: surface.as_deref(),
+                    layer: layer.as_deref(),
                 },
             },
         )?)
@@ -1964,8 +1986,9 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
                 }
             }
         }
-        Cmd::Matrix { family, relate, reach } => {
-            let m = crate::application::matrix::matrix_reach(&cli.root, family, *relate, reach.as_deref())?;
+        Cmd::Parity { family, repo } => serde_json::to_value(crate::application::parity::parity(&cli.root, family, repo.as_deref())?).unwrap(),
+        Cmd::Matrix { family, relate, reach, layer } => {
+            let m = crate::application::matrix::matrix_layer(&cli.root, family, *relate, reach.as_deref(), layer.as_deref())?;
             let mut v = serde_json::to_value(&m).unwrap();
             let mut lims = vec![];
             if m.not_run > 0 {

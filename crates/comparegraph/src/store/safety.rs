@@ -87,7 +87,7 @@ impl Store {
         let open_err = |source: rusqlite::Error| if super::is_busy(&source) { super::locked() } else { StoreError::Open { path: path.clone(), source } };
         let conn = Connection::open_with_flags(&path, flags).map_err(open_err)?;
         conn.busy_timeout(std::time::Duration::from_secs(super::wait_secs())).map_err(open_err)?;
-        if conn.is_readonly(rusqlite::DatabaseName::Main).map_err(open_err)? {
+        if conn.is_readonly(rusqlite::MAIN_DB).map_err(open_err)? {
             return Err(StoreError::Schema(format!("{} is read-only; this verb writes", path.display())));
         }
         conn.execute_batch(&format!(
@@ -312,7 +312,7 @@ impl Store {
     /// Live claims (the latest per repo and feature): (repo, family, verdict, created_at), sorted.
     pub fn live_claims(&self) -> Result<Vec<(String, String, String, String)>> {
         let mut st = self.conn.prepare(
-            "WITH l AS (SELECT MAX(id) AS id FROM claim GROUP BY repo_id, feature_id)              SELECT r.name, fa.name, c.verdict, c.created_at FROM l JOIN claim c ON c.id = l.id JOIN repo r ON r.id = c.repo_id              JOIN feature f ON f.id = c.feature_id JOIN family fa ON fa.id = f.family_id ORDER BY r.name, fa.name, c.id",
+            "WITH l AS (SELECT MAX(id) AS id FROM claim GROUP BY repo_id, feature_id, COALESCE(layer,''))              SELECT r.name, fa.name, c.verdict, c.created_at FROM l JOIN claim c ON c.id = l.id JOIN repo r ON r.id = c.repo_id              JOIN feature f ON f.id = c.feature_id JOIN family fa ON fa.id = f.family_id ORDER BY r.name, fa.name, c.id",
         )?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<std::result::Result<_, _>>()?;
         Ok(rows)
@@ -351,7 +351,7 @@ impl Store {
     pub fn location_check_rows(&self, repo: crate::domain::RepoId) -> Result<Vec<LocationCheckRow>> {
         let mut st = self.conn.prepare(
             "SELECT l.id, l.path, l.line_start, l.line_end, l.content_hash, \
-             c.id = (SELECT MAX(id) FROM claim x WHERE x.repo_id = c.repo_id AND x.feature_id = c.feature_id), l.stale, COALESCE(u.head, u.ref_commit), c.run_id \
+             c.id = (SELECT MAX(id) FROM claim x WHERE x.repo_id = c.repo_id AND x.feature_id = c.feature_id AND COALESCE(x.layer,'') = COALESCE(c.layer,'')), l.stale, COALESCE(u.head, u.ref_commit), c.run_id \
              FROM location l JOIN claim c ON c.id = l.claim_id LEFT JOIN run u ON u.id = c.run_id WHERE c.repo_id = ?1 ORDER BY l.id",
         )?;
         let rows = st
@@ -429,7 +429,7 @@ impl Store {
     /// Every row of a table as JSON values in column order, by rowid (a BLOB is `{"hex": ".."}`).
     pub fn dump_table(&self, table: &str) -> Result<(Vec<String>, Vec<Vec<serde_json::Value>>)> {
         let mut st = self.conn.prepare(&format!("SELECT * FROM main.{table} ORDER BY rowid"))?;
-        let cols: Vec<String> = st.column_names().iter().map(|s| s.to_string()).collect();
+        let cols: Vec<String> = st.column_names().map(|s| s.to_string()).collect();
         let n = cols.len();
         let rows = st
             .query_map([], |r| {

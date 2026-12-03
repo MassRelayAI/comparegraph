@@ -22,6 +22,7 @@ pub mod family;
 pub mod lines;
 pub mod map;
 pub mod matrix;
+pub mod parity;
 pub mod propose;
 pub mod reach;
 pub mod refgc;

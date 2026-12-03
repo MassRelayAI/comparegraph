@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-03
+
 ### Changed
 - A dry run never creates or migrates the store: `claim --batch --dry-run` and `claim --reanchor --dry-run` refuse a missing or older store naming the step; `family add --dry-run` opens it read-only (CG-2 round 2).
 - `--expect` is also refused when every non-blank line of the cited file matches it (CG-2 round 2).
@@ -15,6 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `ui`: accepts `net.readOnly {mode, blocked[]}` from the probe; `ui show` prints the blocked count. `--version` prints `0.1.3+<short git sha>`.
 
 ### Added
+- Surface tag and layer on a claim: `claim --surface real|sample|mockup|missing --layer backend|web|phone` (batch: `surface`, `layer`). Each layer is its own series (a claim supersedes only its repo, feature and layer), both fields are stored, shown by `claims`, exported (`claims.csv`, JSON) and read by `matrix`, where only `real` counts as `has` (`sample` reads `partial`, `mockup` and `missing` read `none`). Older claims have neither and read as before.
+- `matrix --layer backend|web|phone` and `parity <FAMILY> [--repo R]` (MCP `comparegraph_parity`, 45 tools now): web against phone per feature for one clone, `same` / `web_ahead` / `phone_ahead` with counts.
+- Cross-language route edges: axum, express and fastapi route registrations become `route` nodes, client calls (`fetch`, `api.get(..)`, `get<T>(..)` helpers) become `calls_route` edges, and a named handler gets `routes_to`. `impact` and `traverse` follow them; `dead-code` no longer lists a handler a route names and returns `routes_without_client`; `entry-points` lists route nodes. See `docs/commands.md`, "Route edges".
 - UI structure (CMP-UI-1, `ui-design/1`, `ui-structure/1`): `ui structure` reads a product's design copies (`ui/<product>/design/*.json`: DOM boxes, computed styles, screenshot reference, completeness) as navigation placement, rail/sidebar/list/main/detail columns, master/detail, how details open, design tokens, a component inventory and the desktop-to-phone transitions of each screen; `ui structure-diff` compares two products' structure and transitions in words; `ui flow-map` renders the recorded walk (screen, action, next screen, captures attached) as mermaid and one HTML page. MCP: `comparegraph_ui_structure`, `_structure_diff`, `_flow_map`. Capture: `tools/ui/design-capture.mjs` (Playwright, DevTools DOM snapshot). Optional `structure` limits per archetype class in `archetypes.json`; E1..E14 are untouched and older captures load as before.
 - `claim --reanchor` is one transaction (the located spans must hash the same as written), labels its result `inferred` with a `reanchored` limitation, and refuses a file-level citation (CG-2 round 2).
 - `claim <repo> <feature> --reanchor --author X`: carry the live has/partial claim to the latest build by EXACT content hash (never by symbol name), kept only under the symbol it was cited in; writes a superseding claim, never rewrites the old one (CG-2, D452).
@@ -155,7 +160,8 @@ The first public release.
 - A name-only call target no longer binds at 1.0 through a shadowed import, a class without the method, a type alias or
   interface, a benchmark or example copy, or another file's data binding.
 
-[Unreleased]: https://github.com/MassRelayAI/comparegraph/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/MassRelayAI/comparegraph/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/MassRelayAI/comparegraph/releases/tag/v0.1.4
 [0.1.3]: https://github.com/MassRelayAI/comparegraph/releases/tag/v0.1.3
 [0.1.2]: https://github.com/MassRelayAI/comparegraph/releases/tag/v0.1.2
 [0.1.1]: https://github.com/MassRelayAI/comparegraph/releases/tag/v0.1.1

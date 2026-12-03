@@ -40,6 +40,12 @@ pub struct ClaimOut {
     /// has/partial only: whether an entry point reaches the cited symbol, computed at write time (`reach.rs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reach: Option<super::reach::Reach>,
+    /// `real|sample|mockup|missing` when the claim carries a surface tag.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface: Option<String>,
+    /// `backend|web|phone` when the claim is one layer's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
     /// True when a batch row equalled the live claim and nothing was written; `id` is the existing claim.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub skipped: bool,
@@ -86,6 +92,10 @@ pub struct Evidence<'a> {
     pub out_of_subset: Option<&'a str>,
     /// `--no-reach`: skip the reach walk; the claim records no reach (as a none or unknown does).
     pub no_reach: bool,
+    /// `--surface`: real|sample|mockup|missing. Only `real` counts as `has` in a matrix (sample reads partial, mockup and missing none).
+    pub surface: Option<&'a str>,
+    /// `--layer`: backend|web|phone. A claim of one layer supersedes only that layer's earlier claim of the feature.
+    pub layer: Option<&'a str>,
 }
 
 /// `a, b, …` up to `n` items, then `+k more` (`…` for a word list).
@@ -201,6 +211,9 @@ pub fn claim(root: &Path, i: &ClaimInput) -> Result<ClaimOut> {
     claim_on(&store, i)
 }
 
+pub const SURFACES: [&str; 4] = ["real", "sample", "mockup", "missing"];
+pub const LAYERS: [&str; 3] = ["backend", "web", "phone"];
+
 fn check_input(i: &ClaimInput) -> Result<()> {
     if !["has", "partial", "none", "unknown"].contains(&i.verdict) {
         return invalid(format!(
@@ -210,6 +223,16 @@ fn check_input(i: &ClaimInput) -> Result<()> {
     }
     if i.author.trim().is_empty() {
         return invalid("--author is required");
+    }
+    if let Some(s) = i.evidence.surface {
+        if !SURFACES.contains(&s) {
+            return invalid(format!("unknown surface {s} (real|sample|mockup|missing)"));
+        }
+    }
+    if let Some(l) = i.evidence.layer {
+        if !LAYERS.contains(&l) {
+            return invalid(format!("unknown layer {l} (backend|web|phone)"));
+        }
     }
     if !i.read_hits.is_empty() && !(i.verdict == "none" && i.searched.is_some()) {
         return invalid("--read-hits needs --searched and a none verdict: it names the hits of that search that were read");
@@ -530,18 +553,20 @@ pub fn claim_on_with(store: &Store, i: &ClaimInput, reach_cache: &mut super::rea
     tx.execute_batch(if own { "BEGIN IMMEDIATE" } else { "SAVEPOINT cg_claim" })?;
     let written: Result<(Option<i64>, i64, Vec<LocationOut>)> = (|| {
         let supersedes: Option<i64> = tx.query_row(
-            "SELECT MAX(id) FROM claim WHERE repo_id = ?1 AND feature_id = ?2",
-            params![rid.0, fid],
+            "SELECT MAX(id) FROM claim WHERE repo_id = ?1 AND feature_id = ?2 AND COALESCE(layer,'') = COALESCE(?3,'')",
+            params![rid.0, fid, ev.layer],
             |r| r.get(0),
         )?;
         tx.execute(
             "INSERT INTO claim(repo_id, feature_id, run_id, verdict, confidence, author, note, created_at, supersedes_id, at_commit, out_of_subset, \
-             reach, reach_path, reach_note) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+             reach, reach_path, reach_note, surface, layer) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
             params![
                 rid.0, fid, run.0, i.verdict, confidence, i.author, note, now, supersedes, at_commit, out_of_subset,
                 reach.as_ref().map(|r| r.status.clone()),
                 reach.as_ref().map(|r| r.path_json()),
-                reach.as_ref().and_then(|r| r.note.clone())
+                reach.as_ref().and_then(|r| r.note.clone()),
+                ev.surface,
+                ev.layer
             ],
         )?;
         let cid = tx.last_insert_rowid();
@@ -589,6 +614,8 @@ pub fn claim_on_with(store: &Store, i: &ClaimInput, reach_cache: &mut super::rea
         at_commit,
         out_of_subset,
         reach,
+        surface: ev.surface.map(String::from),
+        layer: ev.layer.map(String::from),
         skipped: false,
         limitation_items,
     })
@@ -719,9 +746,9 @@ fn equal_live_claim(
     let live = c
         .query_row(
             "SELECT id, run_id, verdict, confidence, author, note, created_at, supersedes_id, at_commit, out_of_subset, \
-             reach, reach_path, reach_note FROM claim \
-             WHERE id = (SELECT MAX(id) FROM claim WHERE repo_id = ?1 AND feature_id = ?2)",
-            params![repo_id, feature_id],
+             reach, reach_path, reach_note, surface FROM claim \
+             WHERE id = (SELECT MAX(id) FROM claim WHERE repo_id = ?1 AND feature_id = ?2 AND COALESCE(layer,'') = COALESCE(?3,''))",
+            params![repo_id, feature_id, i.evidence.layer],
             |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
@@ -735,11 +762,12 @@ fn equal_live_claim(
                     r.get::<_, Option<String>>(8)?,
                     r.get::<_, Option<String>>(9)?,
                     super::reach::Reach::from_columns(r.get(10)?, r.get(11)?, r.get(12)?),
+                    r.get::<_, Option<String>>(13)?,
                 ))
             },
         )
         .optional()?;
-    let Some((id, lrun, verdict, lconf, author, lnote, created_at, supersedes_id, lcommit, lsubset, lreach)) = live else {
+    let Some((id, lrun, verdict, lconf, author, lnote, created_at, supersedes_id, lcommit, lsubset, lreach, lsurface)) = live else {
         return Ok(None);
     };
     if lrun != run_id
@@ -750,6 +778,7 @@ fn equal_live_claim(
         || lcommit.as_deref() != quals.0
         || lsubset.as_deref() != quals.1
         || lreach.as_ref() != quals.2
+        || lsurface.as_deref() != i.evidence.surface
     {
         return Ok(None);
     }
@@ -793,6 +822,8 @@ fn equal_live_claim(
         at_commit: lcommit,
         out_of_subset: lsubset,
         reach: lreach,
+        surface: lsurface,
+        layer: i.evidence.layer.map(String::from),
         skipped: true,
         limitation_items: vec![],
     }))
@@ -944,6 +975,10 @@ pub struct ClaimLine {
     pub out_of_subset: Option<String>,
     #[serde(default)]
     pub no_reach: bool,
+    #[serde(default)]
+    pub surface: Option<String>,
+    #[serde(default)]
+    pub layer: Option<String>,
     /// refused: a claim records the head, a ref run is only for `delta`
     #[serde(default, rename = "ref")]
     pub git_ref: Option<String>,
@@ -1012,6 +1047,8 @@ pub fn claim_batch_dry(
                     allow_comment: l.allow_comment,
                     out_of_subset: l.out_of_subset.as_deref(),
                     no_reach: l.no_reach,
+                    surface: l.surface.as_deref(),
+                    layer: l.layer.as_deref(),
                 },
             },
             &mut cache,
@@ -1041,10 +1078,10 @@ pub fn claims_in(store: &Store, repo: Option<&str>, family: Option<&str>, featur
     let c = store.conn();
     let mut st = c.prepare(
         "SELECT c.id, r.name, fa.name, f.slug, c.run_id, c.verdict, c.confidence, c.author, c.created_at, c.supersedes_id, c.note, c.at_commit, c.out_of_subset, \
-         c.reach, c.reach_path, c.reach_note FROM claim c JOIN repo r ON r.id = c.repo_id JOIN feature f ON f.id = c.feature_id JOIN family fa ON fa.id = f.family_id \
+         c.reach, c.reach_path, c.reach_note, c.surface, c.layer FROM claim c JOIN repo r ON r.id = c.repo_id JOIN feature f ON f.id = c.feature_id JOIN family fa ON fa.id = f.family_id \
          WHERE (?1 IS NULL OR r.name = ?1) AND (?2 IS NULL OR fa.name = ?2) AND (?3 IS NULL OR f.slug = ?3) \
-         AND (?4 = 1 OR c.id = (SELECT MAX(id) FROM claim x WHERE x.repo_id = c.repo_id AND x.feature_id = c.feature_id)) \
-         ORDER BY r.name, fa.name, f.slug, c.id",
+         AND (?4 = 1 OR c.id = (SELECT MAX(id) FROM claim x WHERE x.repo_id = c.repo_id AND x.feature_id = c.feature_id AND COALESCE(x.layer,'') = COALESCE(c.layer,''))) \
+         ORDER BY r.name, fa.name, f.slug, COALESCE(c.layer,''), c.id",
     )?;
     let mut out = st
         .query_map(params![repo, family, feature, history as i64], |r| {
@@ -1064,6 +1101,8 @@ pub fn claims_in(store: &Store, repo: Option<&str>, family: Option<&str>, featur
                 at_commit: r.get(11)?,
                 out_of_subset: r.get(12)?,
                 reach: super::reach::Reach::from_columns(r.get(13)?, r.get(14)?, r.get(15)?),
+                surface: r.get(16)?,
+                layer: r.get(17)?,
                 skipped: false,
                 limitation_items: vec![],
             })

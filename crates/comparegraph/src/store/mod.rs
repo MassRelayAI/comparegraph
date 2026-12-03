@@ -187,6 +187,9 @@ const ADDED_COLUMNS: &[(&str, &str, &str, &str)] = &[
     ("decision", "bundle", "TEXT", "NULL"),
     ("decision", "summary_json", "TEXT", "NULL"),
     // field-run asks 7, 15 and 5: `claim --at-commit`, `out_of_subset`, and `reach` with its path and note
+    // surface tag and layer (founder 2026-12-03): real|sample|mockup|missing, backend|web|phone; NULL on every older claim
+    ("claim", "surface", "TEXT", "NULL"),
+    ("claim", "layer", "TEXT", "NULL"),
     ("claim", "at_commit", "TEXT", "NULL"),
     ("claim", "out_of_subset", "TEXT", "NULL"),
     ("claim", "reach", "TEXT", "NULL"),
@@ -495,7 +498,7 @@ impl Store {
         // the busy timeout first, so every statement below (and every write after) waits for a held lock
         conn.busy_timeout(std::time::Duration::from_secs(wait_secs()))
             .map_err(open_err)?;
-        let read_only = conn.is_readonly(rusqlite::DatabaseName::Main).map_err(open_err)?;
+        let read_only = conn.is_readonly(rusqlite::MAIN_DB).map_err(open_err)?;
         conn.execute_batch("PRAGMA foreign_keys = ON;").map_err(open_err)?;
         if !read_only {
             // NORMAL is the standard pairing with WAL: a commit may be lost on power loss, never the store (review item 8)

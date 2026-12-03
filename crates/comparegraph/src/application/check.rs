@@ -126,7 +126,7 @@ pub fn check_with(root: &Path, o: &CheckOptions) -> Result<CheckReport> {
              WHERE c.repo_id = ?1 AND (u.id IS NULL OR u.status != 'done') GROUP BY c.run_id ORDER BY c.run_id",
         )?;
         let bad: Vec<(i64, usize)> = st
-            .query_map(params![r.id.unwrap().0], |x| Ok((x.get(0)?, x.get(1)?)))?
+            .query_map(params![r.id.unwrap().0], |x| Ok((x.get(0)?, x.get::<_, i64>(1)? as usize)))?
             .collect::<std::result::Result<_, _>>()?;
         let done = store.latest_done_run(r.id.unwrap())?;
         for (run_id, n) in bad {
@@ -146,7 +146,7 @@ pub fn check_with(root: &Path, o: &CheckOptions) -> Result<CheckReport> {
         rep.runs_done += store.conn().query_row(
             "SELECT COUNT(*) FROM run WHERE repo_id=?1 AND status='done'",
             params![r.id.unwrap().0],
-            |x| x.get::<_, usize>(0),
+            |x| x.get::<_, i64>(0).map(|n| n as usize),
         )?;
         if o.deep {
             // determinism: the recorded hash must equal a recomputation over the stored rows
@@ -372,10 +372,10 @@ pub fn check_with(root: &Path, o: &CheckOptions) -> Result<CheckReport> {
         rep.marked = Some(marked);
     }
     rep.downgraded_claims = store.conn().query_row(
-        "SELECT COUNT(*) FROM claim c WHERE c.id = (SELECT MAX(id) FROM claim x WHERE x.repo_id = c.repo_id AND x.feature_id = c.feature_id) \
+        "SELECT COUNT(*) FROM claim c WHERE c.id = (SELECT MAX(id) FROM claim x WHERE x.repo_id = c.repo_id AND x.feature_id = c.feature_id AND COALESCE(x.layer,'') = COALESCE(c.layer,'')) \
          AND EXISTS (SELECT 1 FROM location l WHERE l.claim_id = c.id AND l.stale = 1)",
         [],
-        |x| x.get(0),
+        |x| x.get::<_, i64>(0).map(|n| n as usize),
     )?;
     Ok(rep)
 }

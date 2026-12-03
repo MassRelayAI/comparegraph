@@ -8,6 +8,7 @@ allow = [
   "Apache-2.0", # the project's own licence; most of the tree is dual MIT OR Apache-2.0
   "MIT",        # clap, serde, rusqlite and the tree-sitter grammars
   "Unicode-3.0", # unicode-ident (MIT OR Apache-2.0 AND Unicode-3.0): the Unicode data files
+  "Zlib",       # foldhash (hashbrown's hasher, pulled in by rusqlite 0.41): permissive, OSI approved
 ]
 
 [advisories]

@@ -3,7 +3,7 @@
 The tools `comparegraph mcp` serves. [`catalog.json`](catalog.json) is the machine-readable source for the tool list and the error codes; `comparegraph catalog --check` fails when it drifts from the code.
 
 `comparegraph mcp` speaks JSON-RPC 2.0 over stdio, one object per line, protocol `2025-06-18`. Every tool returns the same
-envelope as the CLI. 44 tools: 43 read-only, one write (`comparegraph_claim`). The list is generated into
+envelope as the CLI. 45 tools: 44 read-only, one write (`comparegraph_claim`). The list is generated into
 [`docs/catalog.json`](catalog.json) and checked in CI by `comparegraph catalog --check`.
 
 | Tool | Answers | Key arguments |
@@ -20,7 +20,8 @@ envelope as the CLI. 44 tools: 43 read-only, one write (`comparegraph_claim`). T
 | `comparegraph_absent_check` | Four-channel absent check for one feature, plus the ranked `read_set` (top 10 candidates) a `none` must read (reads; it cannot record a claim) | `repo`, `family`, `feature`, `searched` (optional) |
 | `comparegraph_relate` | Stored relatedness band per clone and family (reads, does not compute) | `repo`, `family` |
 | `comparegraph_claims` | Latest claim per clone and feature, with citations | `repo`, `family`, `feature`, `history` |
-| `comparegraph_matrix` | Features against clones, prevalence, gaps, differentiators; `relatedness` is `not run` until relate has scored the clone | `family`; optional `relate` (bool, default false: score unscored comparators first) |
+| `comparegraph_matrix` | Features against clones, prevalence, gaps, differentiators; `relatedness` is `not run` until relate has scored the clone | `family`; optional `layer` (backend, web or phone: each cell is that layer's claim only), `relate` (bool, default false: score unscored comparators first) |
+| `comparegraph_parity` | Web against phone per feature for one clone (default the root): each layer's status under the surface rule (only `real` counts as has) and the features where the front ends differ | `family`; optional `repo` |
 | `comparegraph_ui_products` | UI evidence: products with screens, evidence files, states, flows, menus | optional `ui_root`, `max_nodes` |
 | `comparegraph_ui_screens` | UI evidence: the screens of a product with archetype and captures | `product` |
 | `comparegraph_ui_show` | UI evidence: one capture with E1..E12 pass/fail, layout, style, image path | `product`, `screen`; optional `state`, `viewport`, `seat` |
@@ -43,7 +44,7 @@ envelope as the CLI. 44 tools: 43 read-only, one write (`comparegraph_claim`). T
 | `comparegraph_ui_coverage` | UI evidence: coverage table of a run, blank cells reported | `run` |
 | `comparegraph_ui_verify` | UI evidence: the determinism gate between two runs (also `net.failed`) | `run_a` + `run_b`, or `root_a` + `root_b` (one run per ui root); `integrity` re-hashes every evidence file and blob |
 | `comparegraph_ui_limits` | UI evidence: every cap the ui tools apply (max_nodes, file size, page size, path length), its unit and what is reported when it is hit | none |
-| `comparegraph_claim` | **Write.** Record a claim | `repo`, `feature`, `family`, `verdict`, `author`, `at[]`, `searched`, `read_hits[]` (the `read_set.candidates` names, after opening each), `note` |
+| `comparegraph_claim` | **Write.** Record a claim | `repo`, `feature`, `family`, `verdict`, `author`, `at[]`, `searched`, `read_hits[]` (the `read_set.candidates` names, after opening each), `note`; optional `surface` (real, sample, mockup or missing) and `layer` (backend, web or phone) |
 | `comparegraph_traverse` | Reachable nodes, summary first, then one page by path confidence | `repo`, `qualified_name`, `direction`, `depth` (max 10), `max_nodes` (max 2000), `kinds`, `min_confidence`, `limit`, `cursor` |
 | `comparegraph_impact` | Blast radius: summary (`by_hop`, `by_kind`, `tests_total`), then one page, plus the tests that reach it (capped at `limit`) | `repo`, `qualified_name` or `files[]`, `depth`, `max_nodes`, `min_confidence`, `limit`, `cursor` |
 | `comparegraph_tests_for` | Tests linked to a symbol, summary first, then one page | `repo`, `qualified_name`, `max_nodes`, `min_confidence`, `limit`, `cursor` |
@@ -74,4 +75,4 @@ other keys stay open, so the schema is always a widening of the real answer). `t
 the text content. A failed call has `ok: false`, `data: null` and an `error` with `code`, `message`, optional `hint` and a machine-readable `recovery`
 (`{kind, operation?, retryable}`; `kind` is `fix_arguments`, `retry`, `run_command`, `inspect`, `choose_candidate` or `none`). The per-tool part is
 one line of `crates/comparegraph/src/application/output_schema.rs`; `tests/output_schema.rs` calls every tool on the fixtures and validates the real
-answer against the advertised schema. Together the 44 schemas are about 61 KB on the wire (the input schemas are about 27 KB).
+answer against the advertised schema. Together the 45 schemas are about 62 KB on the wire (the input schemas are about 27 KB).

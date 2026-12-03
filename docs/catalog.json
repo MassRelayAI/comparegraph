@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "0.1.3",
+  "version": "0.1.4",
   "tools": [
     {
       "name": "comparegraph_absent_check",
@@ -415,6 +415,25 @@
               "none",
               "unknown"
             ]
+          },
+          "surface": {
+            "type": "string",
+            "enum": [
+              "real",
+              "sample",
+              "mockup",
+              "missing"
+            ],
+            "description": "our side's evidence tag; only real counts as has in a matrix"
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "backend",
+              "web",
+              "phone"
+            ],
+            "description": "the layer this claim speaks for; supersedes only that layer's earlier claim"
           },
           "author": {
             "type": "string",
@@ -1094,6 +1113,9 @@
                   },
                   "items": {
                     "type": "array"
+                  },
+                  "routes_without_client": {
+                    "type": "object"
                   }
                 }
               }
@@ -2758,6 +2780,15 @@
               "unknown"
             ],
             "description": "only the rows with a cell whose latest claim has this reach"
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "backend",
+              "web",
+              "phone"
+            ],
+            "description": "each cell is this layer's claim only"
           }
         },
         "required": [
@@ -2838,6 +2869,198 @@
                   },
                   "comparators": {
                     "type": "integer"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ]
+          }
+        ],
+        "$defs": {
+          "evidence": {
+            "type": "object",
+            "required": [
+              "confidence",
+              "limitations"
+            ],
+            "properties": {
+              "confidence": {
+                "enum": [
+                  "observed",
+                  "derived",
+                  "inferred",
+                  "unknown"
+                ]
+              },
+              "limitations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "detail"
+                  ]
+                }
+              }
+            }
+          },
+          "recovery": {
+            "type": "object",
+            "required": [
+              "kind",
+              "retryable"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            }
+          },
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message",
+              "recovery"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "hint": {
+                "type": "string"
+              },
+              "recovery": {
+                "$ref": "#/$defs/recovery"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "comparegraph_parity",
+      "description": "Web against phone per feature for one clone (default the root): each layer's status under the surface rule (only `real` is has) and the features where the front ends differ.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "family": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "family"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": [
+          "ok",
+          "verb",
+          "schema",
+          "data",
+          "evidence",
+          "cost"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "verb": {
+            "const": "parity"
+          },
+          "schema": {
+            "const": 1
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "evidence": {
+            "$ref": "#/$defs/evidence"
+          },
+          "page": {
+            "type": "object",
+            "required": [
+              "next",
+              "total"
+            ]
+          },
+          "cost": {
+            "type": "object",
+            "required": [
+              "rows",
+              "bytes"
+            ]
+          },
+          "error": {
+            "$ref": "#/$defs/error"
+          }
+        },
+        "anyOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "data": {
+                "type": "object",
+                "required": [
+                  "family",
+                  "repo",
+                  "features",
+                  "same",
+                  "web_ahead",
+                  "phone_ahead",
+                  "rows"
+                ],
+                "properties": {
+                  "family": {
+                    "type": "string"
+                  },
+                  "repo": {
+                    "type": "string"
+                  },
+                  "features": {
+                    "type": "integer"
+                  },
+                  "same": {
+                    "type": "integer"
+                  },
+                  "web_ahead": {
+                    "type": "integer"
+                  },
+                  "phone_ahead": {
+                    "type": "integer"
+                  },
+                  "rows": {
+                    "type": "array"
                   }
                 }
               }

@@ -7,6 +7,7 @@ pub mod js_ctx;
 pub mod module_ctx;
 pub mod py_ctx;
 pub mod resolve;
+pub mod routes;
 pub mod rust_ctx;
 pub mod tests_link;
 pub mod vendor;
@@ -267,6 +268,8 @@ impl GraphProvider for ReferenceProvider {
                 EdgeKind::Calls,
                 EdgeKind::Extends,
                 EdgeKind::Implements,
+                EdgeKind::RoutesTo,
+                EdgeKind::CallsRoute,
             ],
             communities: false,
             embeddings: false,
@@ -542,6 +545,10 @@ impl GraphProvider for ReferenceProvider {
             profile_line("tests_edges", t, links.len());
             out.edges_by_qn.extend(links);
             let t = std::time::Instant::now();
+            let (route_nodes, route_edges) = routes::route_graph(&parsed);
+            profile_line("routes", t, route_edges.len());
+            out.nodes.extend(route_nodes);
+            out.edges_by_qn.extend(route_edges);
             resolve::dedup_max_confidence(&mut out.edges_by_qn);
             profile_line("dedup", t, out.edges_by_qn.len());
             {

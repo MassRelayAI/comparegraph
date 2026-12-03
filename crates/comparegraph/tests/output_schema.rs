@@ -195,6 +195,7 @@ fn calls() -> Vec<(&'static str, Value, usize)> {
         ("comparegraph_relate", json!({}), 0),
         ("comparegraph_claims", json!({}), 0),
         ("comparegraph_matrix", json!({"family":"fam"}), 0),
+        ("comparegraph_parity", json!({"family":"fam","repo":"a"}), 0),
         ("comparegraph_claim", json!({"repo":"b","feature":"memory.recall","verdict":"unknown","author":"t"}), 0),
         ("comparegraph_traverse", json!({"repo":"a","qualified_name":q}), 0),
         ("comparegraph_impact", json!({"repo":"a","qualified_name":q}), 0),
@@ -328,5 +329,5 @@ fn the_advertised_schemas_are_compact_and_share_their_definitions() {
         assert!(s.len() <= 1700, "{} output schema is {} bytes", t["name"], s.len());
         assert!(t["outputSchema"]["$defs"].is_object());
     }
-    assert!(total <= 61_000, "all output schemas together are {total} bytes");
+    assert!(total <= 63_000, "all output schemas together are {total} bytes");
 }

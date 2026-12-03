@@ -37,10 +37,10 @@ One binary, no runtime. Linux x64 and arm64, macOS arm64 and x64, Windows x64; a
 The install script downloads one file, the `comparegraph` binary for your platform, checks it against the release's `SHA256SUMS`, and copies it to `~/.local/bin`. It does not use `sudo` and changes nothing else. Read it first if you like:
 
 ```bash
-# macOS / Linux: fetch the script from the v0.1.3 tag, read it, then run it
-curl -fsSLO https://raw.githubusercontent.com/MassRelayAI/comparegraph/v0.1.3/scripts/install.sh
+# macOS / Linux: fetch the script from the v0.1.4 tag, read it, then run it
+curl -fsSLO https://raw.githubusercontent.com/MassRelayAI/comparegraph/v0.1.4/scripts/install.sh
 less install.sh
-COMPAREGRAPH_VERSION=v0.1.3 sh install.sh
+COMPAREGRAPH_VERSION=v0.1.4 sh install.sh
 
 # the same in one line, script from main, latest release
 curl -fsSL https://raw.githubusercontent.com/MassRelayAI/comparegraph/main/scripts/install.sh | sh
@@ -282,6 +282,28 @@ comparegraph ui verify --root-a ./run1 --root-b ./run2                    # the 
 ```
 
 The file formats are in [`docs/decisions.md`](docs/decisions.md); `fixtures/ui-contract/` is a real probe output that the tests read with every verb.
+
+## What's new in 0.1.4
+
+**Say how much of a feature is real.** A claim can carry a `--surface` (`real`, `sample`, `mockup`, `missing`) and a `--layer` (`backend`, `web`, `phone`). Each layer is its own series, so one feature can hold a backend, a web and a phone claim at once. The engine keeps the one rule that makes the tags worth having: only `real` counts as `has`. A `sample` reads `partial`, a `mockup` or `missing` reads `none`. Older claims have neither tag and read as before.
+
+```bash
+comparegraph claim ours chat.send has --author me --at web/src/Chat.tsx:40-60  --layer web   --surface real
+comparegraph claim ours chat.send has --author me --at phone/Chat.tsx:10-30     --layer phone --surface sample
+comparegraph matrix chat --layer phone     # one column per clone, the phone claim only: this cell reads partial
+comparegraph parity chat                   # per feature: backend, web, phone, and which front end is ahead
+```
+
+`parity` answers "where has the phone fallen behind the web" in one command, from the claims, with counts (`same`, `web_ahead`, `phone_ahead`). It is also an MCP tool (`comparegraph_parity`, 45 tools now).
+
+**Follow an HTTP call across languages.** A build now links a route registered on the server (axum `.route("/p", get(h))`, express `app.get('/p', h)`, fastapi `@app.get("/p")`) to the client calls that name its path (`fetch('/p')`, `api.get(`/p/${id}`)`, a `get<T>('/p')` helper) and to the handler it names. `:id`, `{id}` and `${..}` all read as one parameter, a leading `/api` and a `.nest("/v2", ..)` prefix are tolerated, and every such edge is confidence 0.5: a match by name across files, never 1.0.
+
+```bash
+comparegraph impact app server/src/main.rs::room_runway   # route:/rooms/{}/runway, then web/src/api.ts::runway
+comparegraph dead-code app                                # a handler a route names is live; routes_without_client lists the rest
+```
+
+A route nobody calls is a list to read, not a verdict: a webhook or a health check has no client in the repo. Details in [`docs/commands.md`](docs/commands.md).
 
 ## Keeping the store safe
 

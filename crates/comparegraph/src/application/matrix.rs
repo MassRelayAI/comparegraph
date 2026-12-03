@@ -72,6 +72,43 @@ pub fn matrix_reach(
     relate: bool,
     reach: Option<&str>,
 ) -> Result<Matrix> {
+    matrix_layer(root, family, relate, reach, None)
+}
+
+/// The verdict a matrix cell shows for a claim with a surface tag: only `real` keeps `has`; `sample` reads `partial` at best;
+/// `mockup` and `missing` read `none`. A claim with no tag (every comparator's, and older claims) keeps its verdict.
+pub fn effective_verdict(verdict: &str, surface: Option<&str>) -> String {
+    match surface {
+        Some("sample") if verdict == "has" => "partial".into(),
+        Some("mockup") | Some("missing") => "none".into(),
+        _ => verdict.into(),
+    }
+}
+
+/// Which of a feature's latest claims (one per layer) fills a cell: the named layer's, else the layerless one, else the
+/// first of backend, web, phone.
+fn pick_claim<'a>(cands: &'a [super::claim::ClaimOut], layer: Option<&str>) -> Option<&'a super::claim::ClaimOut> {
+    if let Some(l) = layer {
+        return cands.iter().find(|c| c.layer.as_deref() == Some(l));
+    }
+    ["", "backend", "web", "phone"]
+        .iter()
+        .find_map(|l| cands.iter().find(|c| c.layer.as_deref().unwrap_or("") == *l))
+}
+
+/// As `matrix_reach`; with `layer` (backend|web|phone), each cell is that layer's claim only, a feature with none shows `-`.
+pub fn matrix_layer(
+    root: &Path,
+    family: &str,
+    relate: bool,
+    reach: Option<&str>,
+    layer: Option<&str>,
+) -> Result<Matrix> {
+    if let Some(l) = layer {
+        if !super::claim::LAYERS.contains(&l) {
+            return Err(AppError::InvalidArguments(format!("unknown layer {l} (backend|web|phone)")));
+        }
+    }
     let reach = reach.map(super::reach::parse_status).transpose()?;
     let store = Store::open_existing(root)?;
     let c = store.conn();
@@ -97,14 +134,19 @@ pub fn matrix_reach(
     let mut cl: HashMap<(String, String), String> = HashMap::new();
     // (stored reach, stale): a stale cell shows its stored reach but filters as unknown, as its verdict displays `unknown*`
     let mut rch: HashMap<(String, String), (String, bool)> = HashMap::new();
+    let mut by_cell: HashMap<(String, String), Vec<super::claim::ClaimOut>> = HashMap::new();
     for x in claims(root, None, Some(family), None, false)? {
+        by_cell.entry((x.repo.clone(), x.feature.clone())).or_default().push(x);
+    }
+    for (key, cands) in by_cell {
+        let Some(x) = pick_claim(&cands, layer) else { continue };
         let stale = x.locations.iter().any(|l| l.stale);
-        if let Some(r) = x.reach {
-            rch.insert((x.repo.clone(), x.feature.clone()), (r.status, stale));
+        if let Some(r) = &x.reach {
+            rch.insert(key.clone(), (r.status.clone(), stale));
         }
         cl.insert(
-            (x.repo, x.feature),
-            if stale { "unknown*".into() } else { x.verdict },
+            key,
+            if stale { "unknown*".into() } else { effective_verdict(&x.verdict, x.surface.as_deref()) },
         );
     }
     let mut dec: HashMap<String, String> = HashMap::new();
