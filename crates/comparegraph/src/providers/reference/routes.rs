@@ -73,7 +73,7 @@ fn is_js(lang: &str) -> bool {
 }
 
 /// Index of the `)` closing the `(` at `open`, skipping string literals; None when unbalanced.
-fn close_paren(text: &str, open: usize) -> Option<usize> {
+pub(super) fn close_paren(text: &str, open: usize) -> Option<usize> {
     let b = text.as_bytes();
     let (mut depth, mut i) = (0i32, open);
     while i < b.len() {
@@ -101,11 +101,11 @@ fn close_paren(text: &str, open: usize) -> Option<usize> {
     None
 }
 
-fn line_of(starts: &[usize], off: usize) -> u32 {
+pub(super) fn line_of(starts: &[usize], off: usize) -> u32 {
     starts.partition_point(|s| *s <= off) as u32
 }
 
-fn comment_line(l: &str) -> bool {
+pub(super) fn comment_line(l: &str) -> bool {
     let t = l.trim_start();
     t.starts_with("//") || t.starts_with('*') || t.starts_with("/*") || t.starts_with('#')
 }
@@ -286,7 +286,7 @@ impl Res {
 
 /// Segment-wise match: equal lengths, a `{}` on either side matches anything. Returns the count of wildcard positions used
 /// (fewer is a more specific route).
-fn matches_path(client: &str, route: &str) -> Option<usize> {
+pub(super) fn matches_path(client: &str, route: &str) -> Option<usize> {
     let (c, r): (Vec<&str>, Vec<&str>) = (client.split('/').collect(), route.split('/').collect());
     if c.len() != r.len() {
         return None;

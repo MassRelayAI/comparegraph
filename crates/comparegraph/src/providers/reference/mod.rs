@@ -8,6 +8,7 @@ pub mod module_ctx;
 pub mod py_ctx;
 pub mod resolve;
 pub mod routes;
+pub mod screens;
 pub mod rust_ctx;
 pub mod tests_link;
 pub mod vendor;
@@ -89,6 +90,8 @@ mod tests_unicode;
 mod tests_a2;
 #[cfg(test)]
 mod tests_cases;
+#[cfg(test)]
+mod tests_screens;
 use super::{
     BuildOptions, BuildOutput, Capabilities, GraphProvider, ProviderError, ProviderStatus,
 };
@@ -270,6 +273,8 @@ impl GraphProvider for ReferenceProvider {
                 EdgeKind::Implements,
                 EdgeKind::RoutesTo,
                 EdgeKind::CallsRoute,
+                EdgeKind::NavigatesTo,
+                EdgeKind::Renders,
             ],
             communities: false,
             embeddings: false,
@@ -549,6 +554,11 @@ impl GraphProvider for ReferenceProvider {
             profile_line("routes", t, route_edges.len());
             out.nodes.extend(route_nodes);
             out.edges_by_qn.extend(route_edges);
+            let t = std::time::Instant::now();
+            let (screen_nodes, screen_edges) = screens::screen_graph(&parsed);
+            profile_line("screens", t, screen_edges.len());
+            out.nodes.extend(screen_nodes);
+            out.edges_by_qn.extend(screen_edges);
             resolve::dedup_max_confidence(&mut out.edges_by_qn);
             profile_line("dedup", t, out.edges_by_qn.len());
             {

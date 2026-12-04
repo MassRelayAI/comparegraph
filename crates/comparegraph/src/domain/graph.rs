@@ -12,6 +12,8 @@ pub enum NodeKind {
     Type,
     Route,
     Test,
+    /// a screen of an app (a navigation destination), from the screen provider; `qualified_name` is `screen:<framework>:<name>`
+    Screen,
 }
 
 impl NodeKind {
@@ -25,6 +27,7 @@ impl NodeKind {
             Self::Type => "type",
             Self::Route => "route",
             Self::Test => "test",
+            Self::Screen => "screen",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -37,6 +40,7 @@ impl NodeKind {
             "type" => Self::Type,
             "route" => Self::Route,
             "test" => Self::Test,
+            "screen" => Self::Screen,
             _ => return None,
         })
     }
@@ -54,6 +58,10 @@ pub enum EdgeKind {
     RoutesTo,
     /// a client call (fetch, an api helper) to the route node it names, matched by normalized path (confidence 0.5)
     CallsRoute,
+    /// a screen reaches another screen (a link, push, navigate call, tab or destination); 1.0 only when the name resolves in the same file
+    NavigatesTo,
+    /// a screen shows a shared view model (the screen's code names it); name match, 0.5
+    Renders,
 }
 
 impl EdgeKind {
@@ -67,6 +75,8 @@ impl EdgeKind {
             Self::Tests => "tests",
             Self::RoutesTo => "routes_to",
             Self::CallsRoute => "calls_route",
+            Self::NavigatesTo => "navigates_to",
+            Self::Renders => "renders",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -79,6 +89,8 @@ impl EdgeKind {
             "tests" => Self::Tests,
             "routes_to" => Self::RoutesTo,
             "calls_route" => Self::CallsRoute,
+            "navigates_to" => Self::NavigatesTo,
+            "renders" => Self::Renders,
             _ => return None,
         })
     }
@@ -132,6 +144,7 @@ mod tests {
             NodeKind::Type,
             NodeKind::Route,
             NodeKind::Test,
+            NodeKind::Screen,
         ] {
             assert_eq!(NodeKind::parse(k.as_str()), Some(k));
         }
@@ -144,6 +157,8 @@ mod tests {
             EdgeKind::Tests,
             EdgeKind::RoutesTo,
             EdgeKind::CallsRoute,
+            EdgeKind::NavigatesTo,
+            EdgeKind::Renders,
         ] {
             assert_eq!(EdgeKind::parse(k.as_str()), Some(k));
         }
