@@ -1,0 +1,9 @@
+Application, 0x600001a3c000, pid: 4242, label: 'App'
+  Window (Main), 0x600001a3c100, {{0.0, 0.0}, {390.0, 844.0}}
+    Other, 0x600001a3c200, {{0.0, 0.0}, {390.0, 844.0}}
+      StaticText, 0x600001a3c300, {{20.0, 60.0}, {120.0, 34.0}}, label: 'Rooms'
+      SearchField, 0x600001a3c400, {{20.0, 110.0}, {350.0, 44.0}}, identifier: 'search', placeholderValue: 'Search rooms'
+      Button, 0x600001a3c500, {{20.0, 400.0}, {350.0, 44.0}}, identifier: 'join', label: 'Join room'
+      Button, 0x600001a3c550, {{20.0, 460.0}, {350.0, 44.0}}, identifier: 'filter', label: 'Filter'
+      TabBar, 0x600001a3c600, {{0.0, 761.0}, {390.0, 83.0}}
+        Button, 0x600001a3c700, {{0.0, 762.0}, {195.0, 49.0}}, label: 'Home'

@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-04
+
+### Added
+- `surfaces`: each screen found in code and in imported captures, where it exists (web, phone-ios, phone-android), buttons present on one phone only, shared view models shown on one platform only, and screens that call no route (UI only). Also an MCP tool.
+- `a11y-import`: Maestro `hierarchy` JSON, Android `uiautomator dump` XML and iOS XCUITest `debugDescription` text read into a `ui-a11y/1` phone capture (roles, labels, bounds). Import only.
+- The reference provider writes `screen` nodes (`screen:<framework>:<name>`) and `navigates_to` edges for expo-router, Next, React Router, React Navigation, SwiftUI and Jetpack Compose, and `renders` edges from a screen to the shared Kotlin view model it names (a class extending `ViewModel`, or `*ViewModel` under `commonMain`). Confidence follows routes: a name or path literal matched across the repo is 0.5; a SwiftUI type resolved in the same file is 1.0.
+
 ## [0.1.4] - 2026-12-03
 
 ### Changed
@@ -160,7 +167,8 @@ The first public release.
 - A name-only call target no longer binds at 1.0 through a shadowed import, a class without the method, a type alias or
   interface, a benchmark or example copy, or another file's data binding.
 
-[Unreleased]: https://github.com/MassRelayAI/comparegraph/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/MassRelayAI/comparegraph/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/MassRelayAI/comparegraph/releases/tag/v0.1.5
 [0.1.4]: https://github.com/MassRelayAI/comparegraph/releases/tag/v0.1.4
 [0.1.3]: https://github.com/MassRelayAI/comparegraph/releases/tag/v0.1.3
 [0.1.2]: https://github.com/MassRelayAI/comparegraph/releases/tag/v0.1.2

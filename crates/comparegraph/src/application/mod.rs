@@ -1,3 +1,4 @@
+pub mod a11y;
 pub mod absent;
 pub mod add;
 pub mod agreement;
@@ -31,6 +32,7 @@ pub mod retain;
 pub mod search;
 pub mod setup;
 pub mod show;
+pub mod surfaces;
 pub mod termscore;
 pub mod output_schema;
 pub mod ui;

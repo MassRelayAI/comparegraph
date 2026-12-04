@@ -3,7 +3,7 @@
 The tools `comparegraph mcp` serves. [`catalog.json`](catalog.json) is the machine-readable source for the tool list and the error codes; `comparegraph catalog --check` fails when it drifts from the code.
 
 `comparegraph mcp` speaks JSON-RPC 2.0 over stdio, one object per line, protocol `2025-06-18`. Every tool returns the same
-envelope as the CLI. 45 tools: 44 read-only, one write (`comparegraph_claim`). The list is generated into
+envelope as the CLI. 46 tools: 45 read-only, one write (`comparegraph_claim`). The list is generated into
 [`docs/catalog.json`](catalog.json) and checked in CI by `comparegraph catalog --check`.
 
 | Tool | Answers | Key arguments |
@@ -22,6 +22,7 @@ envelope as the CLI. 45 tools: 44 read-only, one write (`comparegraph_claim`). T
 | `comparegraph_claims` | Latest claim per clone and feature, with citations | `repo`, `family`, `feature`, `history` |
 | `comparegraph_matrix` | Features against clones, prevalence, gaps, differentiators; `relatedness` is `not run` until relate has scored the clone | `family`; optional `layer` (backend, web or phone: each cell is that layer's claim only), `relate` (bool, default false: score unscored comparators first) |
 | `comparegraph_parity` | Web against phone per feature for one clone (default the root): each layer's status under the surface rule (only `real` counts as has) and the features where the front ends differ | `family`; optional `repo` |
+| `comparegraph_surfaces` | Screens of a clone found in code (expo-router, Next, React Router, React Navigation, SwiftUI, Compose) and in imported accessibility captures: where each exists (web, phone-ios, phone-android), actions on one phone and not the other, shared view models shown on one platform only, and screens that call no route (UI only). |
 | `comparegraph_ui_products` | UI evidence: products with screens, evidence files, states, flows, menus | optional `ui_root`, `max_nodes` |
 | `comparegraph_ui_screens` | UI evidence: the screens of a product with archetype and captures | `product` |
 | `comparegraph_ui_show` | UI evidence: one capture with E1..E12 pass/fail, layout, style, image path | `product`, `screen`; optional `state`, `viewport`, `seat` |

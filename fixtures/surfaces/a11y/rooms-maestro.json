@@ -1,0 +1,9 @@
+{
+  "attributes": {"bounds": "[0,0][1080,2400]", "clickable": "false", "class": "android.widget.FrameLayout"},
+  "children": [
+    {"attributes": {"text": "Rooms", "bounds": "[40,120][400,200]", "class": "android.widget.TextView", "clickable": "false"}, "children": []},
+    {"attributes": {"text": "", "accessibilityText": "Search rooms", "bounds": "[40,240][1040,360]", "class": "android.widget.EditText", "clickable": "true"}, "children": []},
+    {"attributes": {"text": "Join room", "bounds": "[100,400][980,520]", "class": "android.widget.Button", "clickable": "true"}, "children": []},
+    {"attributes": {"text": "Home", "bounds": "[0,2200][540,2400]", "class": "com.google.android.material.tabs.TabLayout$TabView", "clickable": "true"}, "children": []}
+  ]
+}

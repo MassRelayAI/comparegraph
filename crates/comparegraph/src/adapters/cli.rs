@@ -873,6 +873,35 @@ pub enum Cmd {
         #[arg(long)]
         repo: Option<String>,
     },
+    /// Surfaces of a clone: each screen found in code (expo-router, Next, React Router, React Navigation, SwiftUI, Compose) and in imported accessibility captures, where it exists (web, phone-ios, phone-android), actions on one phone and not the other, shared view models shown on one platform only, and screens that call no route
+    Surfaces {
+        #[arg(long)]
+        repo: Option<String>,
+        /// the directory holding `ui-a11y/` (default: --root)
+        #[arg(long)]
+        a11y_dir: Option<PathBuf>,
+        #[arg(long)]
+        product: Option<String>,
+    },
+    /// Import an accessibility-tree dump (Maestro hierarchy JSON, Android uiautomator XML, iOS XCUITest debugDescription) as a phone capture under `ui-a11y/`. Import only: no emulator is driven
+    A11yImport {
+        file: PathBuf,
+        #[arg(long)]
+        product: String,
+        #[arg(long)]
+        screen: String,
+        #[arg(long, default_value = "populated")]
+        state: String,
+        /// ios | android (implied by uiautomator and xctest; a Maestro dump needs it)
+        #[arg(long)]
+        platform: Option<String>,
+        /// auto | maestro | uiautomator | xctest (default auto: by the dump's first characters)
+        #[arg(long)]
+        format: Option<String>,
+        /// the directory to hold `ui-a11y/` (default: --root)
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Read and compare UI evidence files (screens, menus, journeys, runs): `ui products|screens|show|diff|matrix|system|flow|nav|nav-diff|net-diff|owners|screens-of|journey|coverage|verify`
     Ui {
         /// the directory holding `ui/` (default: --root)
@@ -1015,6 +1044,8 @@ fn verb_of(c: &Cmd) -> &'static str {
         Cmd::Decisions { .. } => "decisions",
         Cmd::Matrix { .. } => "matrix",
         Cmd::Parity { .. } => "parity",
+        Cmd::Surfaces { .. } => "surfaces",
+        Cmd::A11yImport { .. } => "a11y-import",
         Cmd::Ui { what, .. } => match what {
             UiCmd::Products => "ui-products",
             UiCmd::Screens { .. } => "ui-screens",
@@ -1287,7 +1318,7 @@ pub fn envelope_for(cli: &Cli) -> Envelope {
         Ok(v) => {
             let conf = if matches!(
                 cli.cmd,
-                Cmd::Check { .. } | Cmd::Claims { .. } | Cmd::Matrix { .. } | Cmd::Parity { .. } | Cmd::Governance { .. } | Cmd::Delta { .. } | Cmd::Health { .. }
+                Cmd::Check { .. } | Cmd::Claims { .. } | Cmd::Matrix { .. } | Cmd::Parity { .. } | Cmd::Surfaces { .. } | Cmd::Governance { .. } | Cmd::Delta { .. } | Cmd::Health { .. }
                     | Cmd::Ui { what: UiCmd::Diff { .. } | UiCmd::Matrix { .. } | UiCmd::NavDiff { .. } | UiCmd::NetDiff { .. } | UiCmd::GraphDiff { .. } | UiCmd::Verify { .. } | UiCmd::StructureDiff { .. }, .. }
             ) {
                 "derived"
@@ -1985,6 +2016,16 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
                     }
                 }
             }
+        }
+        Cmd::Surfaces { repo, a11y_dir, product } => crate::application::surfaces::surfaces(&cli.root, repo.as_deref(), a11y_dir.as_deref(), product.as_deref())?,
+        Cmd::A11yImport { file, product, screen, state, platform, format, out } => {
+            let out_dir = out.clone().unwrap_or_else(|| cli.root.clone());
+            let (cap, path) = crate::application::a11y::import(&crate::application::a11y::ImportArgs { file, product, screen, state, platform: platform.as_deref(), format: format.as_deref(), out_dir: &out_dir })?;
+            let mut roles = serde_json::Map::new();
+            for r in crate::application::a11y::ROLES {
+                roles.insert((*r).into(), serde_json::json!(cap.elements.iter().filter(|e| e.role == *r).count()));
+            }
+            serde_json::json!({"file": path.display().to_string(), "product": cap.product, "screen": cap.screen, "state": cap.state, "platform": cap.platform, "source": cap.source, "elements": cap.elements.len(), "roles": roles})
         }
         Cmd::Parity { family, repo } => serde_json::to_value(crate::application::parity::parity(&cli.root, family, repo.as_deref())?).unwrap(),
         Cmd::Matrix { family, relate, reach, layer } => {

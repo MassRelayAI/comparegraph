@@ -31,6 +31,7 @@ const DATA: &[(&str, &str)] = &[
     ("comparegraph_claims", "items:a!"),
     ("comparegraph_matrix", "family:s! columns:a! rows:a! comparators:i"),
     ("comparegraph_parity", "family:s! repo:s! features:i! same:i! web_ahead:i! phone_ahead:i! rows:a!"),
+    ("comparegraph_surfaces", "repo:s! run_id:i! captures:i! summary:o! screens:a! view_models:a!"),
     ("comparegraph_claim", "id:i! repo:s! feature:s! verdict:s! author:s! confidence:s family:s run_id:i created_at:s supersedes_id:i? note:s? locations:a"),
     ("comparegraph_traverse", "repo:s! start:s! summary:o! items:a! truncated:b! total:i!"),
     ("comparegraph_impact", "repo:s! summary:o! items:a! truncated:b! total:i! targets:a tests:a!"),

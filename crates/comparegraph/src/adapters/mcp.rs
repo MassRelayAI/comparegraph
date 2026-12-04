@@ -113,6 +113,8 @@ fn tools_base() -> Vec<Value> {
             "layer": {"type":"string","enum":["backend","web","phone"],"description":"each cell is this layer's claim only"} }), &["family"])),
         tool("comparegraph_parity", "Web against phone per feature for one clone (default the root): each layer's status under the surface rule (only `real` is has) and the features where the front ends differ.", schema(json!({
             "family": {"type":"string"}, "repo": {"type":"string"} }), &["family"])),
+        tool("comparegraph_surfaces", "Screens of a clone found in code (expo-router, Next, React Router, React Navigation, SwiftUI, Compose) and in imported accessibility captures: where each exists (web, phone-ios, phone-android), actions on one phone and not the other, shared view models shown on one platform only, and screens that call no route (UI only).", schema(json!({
+            "repo": {"type":"string"}, "a11y_dir": {"type":"string","description":"directory holding ui-a11y/ (default: the root)"}, "product": {"type":"string"} }), &[])),
         tool("comparegraph_claim", "WRITE: record a claim (has|partial|none|unknown) about a feature in a clone. author is required; has/partial need at least one citation in `at` (path:start-end) that resolves now; none needs `searched` terms that name the feature and find nothing, or find hits that you list in `read_hits` after reading each.", schema(json!({
             "repo": {"type":"string"}, "feature": {"type":"string"}, "family": {"type":"string","description":"disambiguates a feature id that exists in several families"},
             "verdict": {"type":"string","enum":["has","partial","none","unknown"]},
@@ -261,6 +263,7 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
         "comparegraph_claims" => &["repo", "family", "feature", "history"],
         "comparegraph_matrix" => &["family", "relate", "reach", "layer"],
         "comparegraph_parity" => &["family", "repo"],
+        "comparegraph_surfaces" => &["repo", "a11y_dir", "product"],
         n if n.starts_with("comparegraph_ui_") => match n {
             "comparegraph_ui_products" => &["ui_root", "max_nodes"],
             "comparegraph_ui_screens" | "comparegraph_ui_system" => &["product", "ui_root", "max_nodes"],
@@ -516,6 +519,7 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
             reach: str_arg(a, "reach")?,
             layer: str_arg(a, "layer")?,
         },
+        "comparegraph_surfaces" => Cmd::Surfaces { repo: str_arg(a, "repo")?, a11y_dir: str_arg(a, "a11y_dir")?.map(PathBuf::from), product: str_arg(a, "product")? },
         "comparegraph_parity" => Cmd::Parity { family: req(a, "family")?, repo: str_arg(a, "repo")? },
         "comparegraph_claim" => {
             if a.get("ref").is_some_and(|v| !v.is_null()) {
