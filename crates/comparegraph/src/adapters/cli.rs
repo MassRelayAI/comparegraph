@@ -928,6 +928,14 @@ pub enum Cmd {
         #[command(subcommand)]
         what: UiCmd,
     },
+    /// Scored reviews: record a juror's scores of items against a rubric with the evidence each cites, checked at the run's commit. The engine records and checks; it never produces a score: `reviews rubric add|rubrics|import|runs|show|gap`
+    Reviews {
+        /// the folder holding `rubrics/` and `runs/` (default: <root>/reviews)
+        #[arg(long, global = true)]
+        reviews_root: Option<PathBuf>,
+        #[command(subcommand)]
+        what: ReviewsCmd,
+    },
     /// Taxonomy packs: add, list, show
     Family {
         #[command(subcommand)]
@@ -938,6 +946,94 @@ pub enum Cmd {
         provider: String,
         #[arg(long, default_value = "fixtures")]
         fixtures: PathBuf,
+    },
+}
+#[derive(Subcommand)]
+pub enum RubricCmd {
+    /// Snapshot a rubric file (front matter and a dimension table) under `rubrics/`; a rubric is never changed in place
+    Add {
+        file: PathBuf,
+        /// who records it (written to the action log)
+        #[arg(long)]
+        by: String,
+        /// read and validate it, report what would be added; write nothing
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+    },
+}
+#[derive(Subcommand)]
+#[allow(clippy::large_enum_variant)] // a one-shot CLI parse value: the import verb carries every flag
+pub enum ReviewsCmd {
+    /// Add a rubric: `reviews rubric add FILE --by WHO`
+    Rubric {
+        #[command(subcommand)]
+        what: RubricCmd,
+    },
+    /// The rubrics on file, with their dimensions and targets
+    Rubrics,
+    /// Record scores from a CSV as one run per juror, with each cited path and line checked at the run's commit. Never rewrites a recorded run
+    Import {
+        file: PathBuf,
+        #[arg(long)]
+        rubric: String,
+        /// the registered repo the evidence is read from
+        #[arg(long)]
+        repo: String,
+        /// who records it (written to the action log)
+        #[arg(long)]
+        by: String,
+        /// the commit the evidence is checked at (a `sha` column may give it instead; one commit per run)
+        #[arg(long)]
+        sha: Option<String>,
+        #[arg(long)]
+        juror: Option<String>,
+        /// free text: which model or person produced the scores
+        #[arg(long)]
+        model: Option<String>,
+        /// ui | engine | flow (default: the rubric's)
+        #[arg(long)]
+        kind: Option<String>,
+        #[arg(long, default_value_t = 1)]
+        round: u32,
+        /// YYYY-MM-DD (default: today, UTC)
+        #[arg(long)]
+        date: Option<String>,
+        /// a directory of the repo a bare file name is tried under (repeatable)
+        #[arg(long = "evidence-base")]
+        evidence_base: Vec<String>,
+        /// NAME=repo/relative/path: what a bare name in the evidence means (repeatable)
+        #[arg(long = "alias", value_name = "NAME=PATH")]
+        alias: Vec<String>,
+        /// the run id this one corrects
+        #[arg(long)]
+        supersedes: Option<String>,
+        /// check everything, resolve every reference, write nothing
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+    },
+    /// Recorded runs
+    Runs {
+        #[arg(long)]
+        rubric: Option<String>,
+        #[arg(long)]
+        repo: Option<String>,
+        /// rows listed (default 200, max 2000)
+        #[arg(long)]
+        limit: Option<usize>,
+    },
+    /// One run: its cells with their notes and references
+    Show { run: String },
+    /// The scored cells below target, largest gap first (default: every run not superseded)
+    Gap {
+        #[arg(long)]
+        rubric: Option<String>,
+        #[arg(long)]
+        run: Option<String>,
+        #[arg(long)]
+        item: Option<String>,
+        /// rows listed (default 200, max 2000)
+        #[arg(long)]
+        limit: Option<usize>,
     },
 }
 #[derive(Subcommand)]
@@ -1046,6 +1142,14 @@ fn verb_of(c: &Cmd) -> &'static str {
         Cmd::Parity { .. } => "parity",
         Cmd::Surfaces { .. } => "surfaces",
         Cmd::A11yImport { .. } => "a11y-import",
+        Cmd::Reviews { what, .. } => match what {
+            ReviewsCmd::Rubric { what: RubricCmd::Add { .. } } => "reviews-rubric-add",
+            ReviewsCmd::Rubrics => "reviews-rubrics",
+            ReviewsCmd::Import { .. } => "reviews-import",
+            ReviewsCmd::Runs { .. } => "reviews-runs",
+            ReviewsCmd::Show { .. } => "reviews-show",
+            ReviewsCmd::Gap { .. } => "reviews-gap",
+        },
         Cmd::Ui { what, .. } => match what {
             UiCmd::Products => "ui-products",
             UiCmd::Screens { .. } => "ui-screens",
@@ -1322,6 +1426,8 @@ pub fn envelope_for(cli: &Cli) -> Envelope {
                     | Cmd::Ui { what: UiCmd::Diff { .. } | UiCmd::Matrix { .. } | UiCmd::NavDiff { .. } | UiCmd::NetDiff { .. } | UiCmd::GraphDiff { .. } | UiCmd::Verify { .. } | UiCmd::StructureDiff { .. }, .. }
             ) {
                 "derived"
+            } else if matches!(cli.cmd, Cmd::Reviews { what: ReviewsCmd::Import { .. } | ReviewsCmd::Runs { .. } | ReviewsCmd::Show { .. } | ReviewsCmd::Gap { .. }, .. }) {
+                "inferred"
             } else if matches!(cli.cmd, Cmd::Claim { .. }) {
                 match v["confidence"].as_str() {
                     Some("observed") => "observed",
@@ -2015,6 +2121,37 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
                         Err(f) => return Ok(Err(f)),
                     }
                 }
+            }
+        }
+        Cmd::Reviews { reviews_root, what } => {
+            use crate::application::reviews as rw;
+            let rr = reviews_root.as_deref();
+            match what {
+                ReviewsCmd::Rubric { what: RubricCmd::Add { file, by, dry_run } } => rw::rubric_add(&cli.root, rr, file, by, *dry_run)?,
+                ReviewsCmd::Rubrics => rw::rubrics(&cli.root, rr)?,
+                ReviewsCmd::Import { file, rubric, repo, by, sha, juror, model, kind, round, date, evidence_base, alias, supersedes, dry_run } => rw::import(
+                    &cli.root,
+                    rr,
+                    &rw::ImportOpts {
+                        file,
+                        rubric,
+                        repo,
+                        by,
+                        sha: sha.as_deref(),
+                        juror: juror.as_deref(),
+                        model: model.as_deref(),
+                        kind: kind.as_deref(),
+                        round: *round,
+                        date: date.as_deref(),
+                        evidence_base,
+                        aliases: alias,
+                        supersedes: supersedes.as_deref(),
+                        dry_run: *dry_run,
+                    },
+                )?,
+                ReviewsCmd::Runs { rubric, repo, limit } => rw::runs(&cli.root, rr, rubric.as_deref(), repo.as_deref(), *limit)?,
+                ReviewsCmd::Show { run } => rw::show(&cli.root, rr, run)?,
+                ReviewsCmd::Gap { rubric, run, item, limit } => rw::gap(&cli.root, rr, rubric.as_deref(), run.as_deref(), item.as_deref(), *limit)?,
             }
         }
         Cmd::Surfaces { repo, a11y_dir, product } => crate::application::surfaces::surfaces(&cli.root, repo.as_deref(), a11y_dir.as_deref(), product.as_deref())?,

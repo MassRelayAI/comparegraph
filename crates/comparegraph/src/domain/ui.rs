@@ -885,7 +885,7 @@ const MAP_HEADER: &str = "family,row_id,product,screen,route,task";
 /// section 11: the design lane adds a seventh column
 const MAP_HEADER_NOTE: &str = "family,row_id,product,screen,route,task,note";
 
-fn csv_fields(line: &str) -> Result<Vec<String>, String> {
+pub(crate) fn csv_fields(line: &str) -> Result<Vec<String>, String> {
     let (mut out, mut cur, mut quoted) = (vec![], String::new(), false);
     let mut it = line.chars().peekable();
     while let Some(c) = it.next() {

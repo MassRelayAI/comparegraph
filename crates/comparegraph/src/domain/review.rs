@@ -1,0 +1,733 @@
+//! Scored reviews (CG-REV-1): a juror's scores of items against a rubric, each cell with the evidence it cites. Pure: no I/O.
+//! The engine records and checks; it never produces a score (docs/dev/scored-reviews.md). Nothing here reads or writes a claim.
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const RUBRIC_SCHEMA: &str = "review-rubric/1";
+pub const RUN_SCHEMA: &str = "review-run/1";
+pub const KINDS: &[&str] = &["ui", "engine", "flow"];
+
+/// A path-safe lowercase token (rubric, dimension and juror slugs).
+pub fn token_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+/// A cell of a pipe table (the line without its outer pipes, split on `|`, trimmed).
+fn cells(line: &str) -> Vec<String> {
+    let t = line.trim();
+    let t = t.strip_prefix('|').unwrap_or(t);
+    let t = t.strip_suffix('|').unwrap_or(t);
+    t.split('|').map(|c| c.trim().to_string()).collect()
+}
+
+// ---------------------------------------------------------------- rubric
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dimension {
+    pub id: String,
+    pub definition: String,
+    pub target_means: String,
+    pub target: Option<f64>,
+    /// `None` = every item
+    pub applies_to: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rubric {
+    pub name: String,
+    pub kind: String,
+    /// the noun of what is scored (`screen`, `engine`): the CSV may name its item column by it
+    pub item: String,
+    pub scale_min: f64,
+    pub scale_max: f64,
+    pub target: f64,
+    pub aggregate_mean: bool,
+    pub description: String,
+    pub dimensions: Vec<Dimension>,
+}
+
+const RUBRIC_COLS: [&str; 5] = ["id", "definition", "target_means", "target", "applies_to"];
+
+fn num(v: &str, what: &str) -> Result<f64, String> {
+    v.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|x| x.is_finite())
+        .ok_or_else(|| format!("{what} `{v}` is not a number"))
+}
+
+/// Parse a rubric pack: front matter (`rubric`, `kind`, `item`, `scale_min`, `scale_max`, `target`, optional `aggregate: mean`,
+/// `description`; any other key is refused) and the first pipe table `id | definition | target_means | target | applies_to`.
+/// No target or weight is compiled in: every number comes from this file.
+pub fn parse_rubric(text: &str) -> Result<Rubric, String> {
+    let mut lines = text.lines();
+    if lines.next().map(str::trim) != Some("---") {
+        return Err("a rubric must start with a `---` front matter".into());
+    }
+    let mut kv: BTreeMap<String, String> = BTreeMap::new();
+    let mut closed = false;
+    for l in lines.by_ref() {
+        if l.trim() == "---" {
+            closed = true;
+            break;
+        }
+        if l.trim().is_empty() {
+            continue;
+        }
+        let (k, v) = l
+            .split_once(':')
+            .ok_or_else(|| format!("front matter line `{l}` is not `key: value`"))?;
+        if kv
+            .insert(k.trim().to_string(), v.trim().to_string())
+            .is_some()
+        {
+            return Err(format!("front matter key `{}` is given twice", k.trim()));
+        }
+    }
+    if !closed {
+        return Err("front matter is not closed with `---`".into());
+    }
+    const KNOWN: [&str; 8] = [
+        "rubric",
+        "kind",
+        "item",
+        "scale_min",
+        "scale_max",
+        "target",
+        "aggregate",
+        "description",
+    ];
+    if let Some(k) = kv.keys().find(|k| !KNOWN.contains(&k.as_str())) {
+        return Err(format!(
+            "unknown front matter key `{k}` (allowed: {})",
+            KNOWN.join(", ")
+        ));
+    }
+    let get = |k: &str| {
+        kv.get(k)
+            .cloned()
+            .ok_or_else(|| format!("front matter needs `{k}:`"))
+    };
+    let name = get("rubric")?;
+    if !token_ok(&name) {
+        return Err(format!("`rubric: {name}` must be lowercase [a-z0-9_-]"));
+    }
+    let kind = get("kind")?;
+    if !KINDS.contains(&kind.as_str()) {
+        return Err(format!(
+            "`kind: {kind}` must be one of {}",
+            KINDS.join(", ")
+        ));
+    }
+    let item = get("item")?;
+    if !token_ok(&item) {
+        return Err(format!("`item: {item}` must be lowercase [a-z0-9_-]"));
+    }
+    let (scale_min, scale_max, target) = (
+        num(&get("scale_min")?, "scale_min")?,
+        num(&get("scale_max")?, "scale_max")?,
+        num(&get("target")?, "target")?,
+    );
+    if scale_min >= scale_max {
+        return Err("scale_min must be below scale_max".into());
+    }
+    if !(scale_min..=scale_max).contains(&target) {
+        return Err(format!(
+            "target {target} is outside the scale {scale_min}..{scale_max}"
+        ));
+    }
+    let aggregate_mean = match kv.get("aggregate").map(String::as_str) {
+        None | Some("") => false,
+        Some("mean") => true,
+        Some(o) => return Err(format!("`aggregate: {o}` is not supported (only `mean`)")),
+    };
+    let table: Vec<&str> = lines
+        .skip_while(|l| !l.trim_start().starts_with('|'))
+        .take_while(|l| l.trim_start().starts_with('|'))
+        .collect();
+    if table.len() < 3 {
+        return Err("the rubric has no dimension table".into());
+    }
+    if cells(table[0]) != RUBRIC_COLS {
+        return Err(format!(
+            "the dimension table header must be: {}",
+            RUBRIC_COLS.join(" | ")
+        ));
+    }
+    let mut dimensions: Vec<Dimension> = vec![];
+    for (i, l) in table.iter().skip(2).enumerate() {
+        let (n, c) = (i + 1, cells(l));
+        if c.len() != RUBRIC_COLS.len() {
+            return Err(format!(
+                "dimension row {n}: expected {} cells, found {}",
+                RUBRIC_COLS.len(),
+                c.len()
+            ));
+        }
+        if !token_ok(&c[0]) {
+            return Err(format!(
+                "dimension row {n}: id `{}` must be lowercase [a-z0-9_-]",
+                c[0]
+            ));
+        }
+        if dimensions.iter().any(|d| d.id == c[0]) {
+            return Err(format!("dimension row {n}: id `{}` is listed twice", c[0]));
+        }
+        if c[1].is_empty() {
+            return Err(format!("dimension row {n}: definition is empty"));
+        }
+        let t = if c[3].is_empty() {
+            None
+        } else {
+            Some(num(&c[3], &format!("dimension row {n}: target"))?)
+        };
+        if let Some(t) = t {
+            if !(scale_min..=scale_max).contains(&t) {
+                return Err(format!(
+                    "dimension row {n}: target {t} is outside the scale"
+                ));
+            }
+        }
+        let applies_to = match c[4].as_str() {
+            "" | "*" => None,
+            s => {
+                let v: Vec<String> = s
+                    .split(',')
+                    .map(|x| x.trim().to_string())
+                    .filter(|x| !x.is_empty())
+                    .collect();
+                if v.is_empty() {
+                    return Err(format!("dimension row {n}: applies_to `{s}` names no item"));
+                }
+                Some(v)
+            }
+        };
+        dimensions.push(Dimension {
+            id: c[0].clone(),
+            definition: c[1].clone(),
+            target_means: c[2].clone(),
+            target: t,
+            applies_to,
+        });
+    }
+    Ok(Rubric {
+        name,
+        kind,
+        item,
+        scale_min,
+        scale_max,
+        target,
+        aggregate_mean,
+        description: kv.get("description").cloned().unwrap_or_default(),
+        dimensions,
+    })
+}
+
+impl Rubric {
+    pub fn dimension(&self, id: &str) -> Option<&Dimension> {
+        self.dimensions.iter().find(|d| d.id == id)
+    }
+    /// Does the dimension apply to the item? (An unknown dimension applies to nothing.)
+    pub fn applies(&self, dim: &str, item: &str) -> bool {
+        self.dimension(dim).is_some_and(|d| {
+            d.applies_to
+                .as_ref()
+                .is_none_or(|v| v.iter().any(|x| x == item))
+        })
+    }
+    pub fn target_of(&self, dim: &str) -> f64 {
+        self.dimension(dim)
+            .and_then(|d| d.target)
+            .unwrap_or(self.target)
+    }
+}
+
+// ---------------------------------------------------------------- evidence refs
+
+/// A reference to code: `path` or `path:line[-line]`, as written. Slice 1 knows these two kinds only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RefSpec {
+    pub name: String,
+    pub lines: Option<(usize, usize)>,
+}
+impl RefSpec {
+    pub fn text(&self) -> String {
+        match self.lines {
+            None => self.name.clone(),
+            Some((a, b)) if a == b => format!("{}:{a}", self.name),
+            Some((a, b)) => format!("{}:{a}-{b}", self.name),
+        }
+    }
+}
+
+const LATER_KINDS: [&str; 6] = ["test", "commit", "ui", "blob", "screen", "attach"];
+/// Extensions a bare file name must carry to be read as a reference inside prose.
+const PROSE_EXT: [&str; 22] = [
+    "rs", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "go", "java", "kt", "swift", "sql", "md",
+    "json", "toml", "yaml", "yml", "csv", "sh", "css", "html",
+];
+
+fn split_lines(tail: &str) -> Option<(usize, usize)> {
+    let (a, b) = match tail.split_once('-') {
+        Some((a, b)) => (a, b),
+        None => (tail, tail),
+    };
+    let (a, b) = (a.parse::<usize>().ok()?, b.parse::<usize>().ok()?);
+    (a >= 1 && b >= a).then_some((a, b))
+}
+
+/// Strict: one ref token (the `refs` column). `path` or `path:line[-line]`; anything else is an error naming why.
+pub fn parse_ref(tok: &str) -> Result<RefSpec, String> {
+    let t = tok.trim();
+    if t.is_empty() {
+        return Err("empty reference".into());
+    }
+    if let Some((kind, _)) = t.split_once(':') {
+        if LATER_KINDS.contains(&kind) {
+            return Err(format!("`{t}`: references of kind `{kind}:` are not read by this version (path and path:line only)"));
+        }
+    }
+    let (name, lines) = match t.rsplit_once(':') {
+        Some((n, tail)) if tail.bytes().next().is_some_and(|b| b.is_ascii_digit()) => (
+            n,
+            Some(split_lines(tail).ok_or_else(|| {
+                format!("`{t}`: the line span `{tail}` must be N or N-M with 1 <= N <= M")
+            })?),
+        ),
+        _ => (t, None),
+    };
+    if name.is_empty()
+        || name.contains(char::is_whitespace)
+        || name.contains('\\')
+        || name.starts_with('/')
+        || name.contains(':')
+        || name.split('/').any(|c| c == ".." || c.is_empty())
+    {
+        return Err(format!(
+            "`{t}`: not a repo-relative path (no spaces, backslashes, `..` or a leading `/`)"
+        ));
+    }
+    Ok(RefSpec {
+        name: name.to_string(),
+        lines,
+    })
+}
+
+/// Lenient: the references a juror's prose names. A word is a reference when it is `name[:line[-line]]` and `name` has a known
+/// source extension, or is a key of `known` (an alias) followed by a line. Everything else stays in the note. Order kept, deduped.
+pub fn extract_refs(text: &str, known: &BTreeSet<String>) -> Vec<RefSpec> {
+    let mut out: Vec<RefSpec> = vec![];
+    for raw in text.split(|c: char| c.is_whitespace() || ",;()[]{}\"'`<>".contains(c)) {
+        let w = raw
+            .trim_end_matches(['.', ':', '!', '?'])
+            .trim_start_matches(['.', ':']);
+        if w.is_empty() || w.contains("://") {
+            continue;
+        }
+        let (name, lines) = match w.rsplit_once(':') {
+            Some((n, tail)) if tail.bytes().next().is_some_and(|b| b.is_ascii_digit()) => {
+                match split_lines(tail) {
+                    Some(l) => (n, Some(l)),
+                    None => continue,
+                }
+            }
+            _ => (w, None),
+        };
+        let ext_ok = name
+            .rsplit_once('.')
+            .is_some_and(|(stem, e)| !stem.is_empty() && PROSE_EXT.contains(&e));
+        let alias_ok = lines.is_some() && known.contains(name);
+        if !(ext_ok || alias_ok) {
+            continue;
+        }
+        let Ok(s) = parse_ref(&match lines {
+            Some((a, b)) => format!("{name}:{a}-{b}"),
+            None => name.to_string(),
+        }) else {
+            continue;
+        };
+        if !out.contains(&s) {
+            out.push(s);
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- run
+
+fn ser_score<S: serde::Serializer>(v: &Option<f64>, s: S) -> Result<S::Ok, S::Error> {
+    match v {
+        Some(x) if x.fract() == 0.0 && x.abs() < 1e15 => s.serialize_i64(*x as i64),
+        Some(x) => s.serialize_f64(*x),
+        None => s.serialize_none(),
+    }
+}
+
+/// How one reference came out at the run's commit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RefRes {
+    #[serde(rename = "ref")]
+    pub text: String,
+    pub state: String, // resolved | unresolved
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_by: Option<String>, // exact | evidence_base | alias | unique_basename
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_start: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_end: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blob: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>, // no_such_file | ambiguous_basename | line_out_of_range | alias_target_missing
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub candidates: Vec<String>,
+}
+impl RefRes {
+    pub fn is_resolved(&self) -> bool {
+        self.state == "resolved"
+    }
+    pub fn is_ambiguous(&self) -> bool {
+        self.reason.as_deref() == Some("ambiguous_basename")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cell {
+    pub item: String,
+    pub dimension: String,
+    pub status: String, // scored | na | missing
+    #[serde(serialize_with = "ser_score")]
+    pub score: Option<f64>,
+    pub note: String,
+    pub evidence: String, // cited | uncited | unresolved
+    pub refs: Vec<RefRes>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub feature: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pin {
+    pub name: String,
+    pub sha256: String,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    pub file: String,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Run {
+    pub schema: String,
+    pub id: String,
+    pub rubric: Pin,
+    pub repo: String,
+    pub sha: String,
+    pub date: String,
+    pub juror: String,
+    pub model: String,
+    pub kind: String,
+    pub round: u32,
+    pub supersedes: Option<String>,
+    pub source: Source,
+    pub evidence_base: Vec<String>,
+    pub aliases: BTreeMap<String, String>,
+    pub cells: Vec<Cell>,
+}
+
+/// The evidence state of a cell from its references.
+pub fn evidence_state(refs: &[RefRes]) -> &'static str {
+    if refs.is_empty() {
+        "uncited"
+    } else if refs.iter().any(RefRes::is_resolved) {
+        "cited"
+    } else {
+        "unresolved"
+    }
+}
+
+pub fn slug(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.trim().to_lowercase().chars() {
+        let c = if c.is_ascii_alphanumeric() { c } else { '-' };
+        if c == '-' && out.ends_with('-') {
+            continue;
+        }
+        out.push(c);
+    }
+    out.trim_matches('-').to_string()
+}
+
+/// `YYYY-MM-DD` with a plausible month and day.
+pub fn date_ok(d: &str) -> bool {
+    let b = d.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+        && matches!(d[5..7].parse::<u32>(), Ok(1..=12))
+        && matches!(d[8..10].parse::<u32>(), Ok(1..=31))
+}
+
+// ---------------------------------------------------------------- csv
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ScoreText {
+    Blank,
+    Na,
+    Value(f64),
+}
+
+#[derive(Debug, Clone)]
+pub struct CsvRow {
+    pub line: usize,
+    pub item: String,
+    pub dimension: String,
+    pub score: ScoreText,
+    pub evidence: String,
+    pub sha: String,
+    pub juror: String,
+    pub refs: Vec<RefSpec>,
+    pub feature: String,
+}
+
+const CSV_OPTIONAL: [&str; 5] = ["evidence", "sha", "juror", "refs", "feature"];
+
+/// Parse a scores CSV: required `dimension`, `score` and an item column (`item`, or the rubric's item noun); optional
+/// `evidence`, `sha`, `juror`, `refs` (strict, `;`-separated), `feature`. One record per line: a quoted newline is refused with
+/// its row. Row numbers in errors are file lines.
+pub fn parse_csv(text: &str, item_noun: &str) -> Result<Vec<CsvRow>, String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut lines = text
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty());
+    let (_, head) = lines.next().ok_or("the CSV is empty")?;
+    let cols = crate::domain::ui::csv_fields(head).map_err(|e| format!("row 1: {e}"))?;
+    let cols: Vec<String> = cols.iter().map(|c| c.trim().to_string()).collect();
+    for (i, c) in cols.iter().enumerate() {
+        if cols[..i].contains(c) {
+            return Err(format!("the CSV header names `{c}` twice"));
+        }
+        if !(c == "item"
+            || c == item_noun
+            || c == "dimension"
+            || c == "score"
+            || CSV_OPTIONAL.contains(&c.as_str()))
+        {
+            return Err(format!(
+                "unknown CSV column `{c}` (allowed: item or {item_noun}, dimension, score, {})",
+                CSV_OPTIONAL.join(", ")
+            ));
+        }
+    }
+    let idx = |n: &str| cols.iter().position(|c| c == n);
+    let item_col = match (idx("item"), idx(item_noun)) {
+        (Some(_), Some(_)) if item_noun != "item" => {
+            return Err(format!(
+                "the CSV has both `item` and `{item_noun}` columns; keep one"
+            ))
+        }
+        (Some(i), _) | (None, Some(i)) => i,
+        _ => return Err(format!("the CSV needs an `item` or `{item_noun}` column")),
+    };
+    let dim_col = idx("dimension").ok_or("the CSV needs a `dimension` column")?;
+    let score_col = idx("score").ok_or("the CSV needs a `score` column")?;
+    let mut rows = vec![];
+    for (i, l) in lines {
+        let n = i + 1;
+        let f = crate::domain::ui::csv_fields(l).map_err(|e| {
+            format!("row {n}: {e} (a quoted newline is not read: keep each record on one line)")
+        })?;
+        if f.len() != cols.len() {
+            return Err(format!(
+                "row {n}: expected {} fields, found {}",
+                cols.len(),
+                f.len()
+            ));
+        }
+        let get = |name: &str| {
+            idx(name)
+                .map(|c| f[c].trim().to_string())
+                .unwrap_or_default()
+        };
+        let st = f[score_col].trim();
+        let score = if st.is_empty() {
+            ScoreText::Blank
+        } else if st.eq_ignore_ascii_case("na") || st.eq_ignore_ascii_case("n/a") {
+            ScoreText::Na
+        } else {
+            ScoreText::Value(
+                st.parse::<f64>()
+                    .ok()
+                    .filter(|x| x.is_finite())
+                    .ok_or_else(|| {
+                        format!("row {n}: score `{st}` is not a number, `na` or blank")
+                    })?,
+            )
+        };
+        let item = f[item_col].trim().to_string();
+        let dimension = f[dim_col].trim().to_string();
+        if item.is_empty() || dimension.is_empty() {
+            return Err(format!("row {n}: item and dimension must not be empty"));
+        }
+        let mut refs = vec![];
+        for t in get("refs")
+            .split(';')
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
+            refs.push(parse_ref(t).map_err(|e| format!("row {n}: {e}"))?);
+        }
+        rows.push(CsvRow {
+            line: n,
+            item,
+            dimension,
+            score,
+            evidence: get("evidence"),
+            sha: get("sha"),
+            juror: get("juror"),
+            refs,
+            feature: get("feature"),
+        });
+    }
+    if rows.is_empty() {
+        return Err("the CSV has a header and no rows".into());
+    }
+    Ok(rows)
+}
+
+// ---------------------------------------------------------------- gap maths
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Counts {
+    pub cells: usize,
+    pub scored: usize,
+    pub na: usize,
+    pub missing: usize,
+    pub below_target: usize,
+    pub met: usize,
+    pub refs_total: usize,
+    pub refs_resolved: usize,
+    pub refs_unresolved: usize,
+    pub refs_ambiguous: usize,
+}
+
+impl Counts {
+    pub fn add(&mut self, o: &Counts) {
+        self.cells += o.cells;
+        self.scored += o.scored;
+        self.na += o.na;
+        self.missing += o.missing;
+        self.below_target += o.below_target;
+        self.met += o.met;
+        self.refs_total += o.refs_total;
+        self.refs_resolved += o.refs_resolved;
+        self.refs_unresolved += o.refs_unresolved;
+        self.refs_ambiguous += o.refs_ambiguous;
+    }
+}
+
+/// Counts of one run; `below_target`/`met` need the rubric (without it they stay 0).
+pub fn counts(run: &Run, rubric: Option<&Rubric>) -> Counts {
+    let mut c = Counts {
+        cells: run.cells.len(),
+        ..Default::default()
+    };
+    for cell in &run.cells {
+        match cell.status.as_str() {
+            "scored" => {
+                c.scored += 1;
+                if let (Some(r), Some(s)) = (rubric, cell.score) {
+                    if s < r.target_of(&cell.dimension) {
+                        c.below_target += 1;
+                    } else {
+                        c.met += 1;
+                    }
+                }
+            }
+            "na" => c.na += 1,
+            _ => c.missing += 1,
+        }
+        for r in &cell.refs {
+            c.refs_total += 1;
+            if r.is_resolved() {
+                c.refs_resolved += 1;
+            } else if r.is_ambiguous() {
+                c.refs_ambiguous += 1;
+            } else {
+                c.refs_unresolved += 1;
+            }
+        }
+    }
+    c
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GapRow {
+    pub run: String,
+    pub item: String,
+    pub dimension: String,
+    pub score: f64,
+    pub target: f64,
+    pub gap: f64,
+    pub cell: Cell,
+}
+
+/// The scored cells below their target, largest gap first, then item, then dimension.
+pub fn gap_rows(rubric: &Rubric, run: &Run, item: Option<&str>) -> Vec<GapRow> {
+    let mut v: Vec<GapRow> = run
+        .cells
+        .iter()
+        .filter(|c| c.status == "scored" && item.is_none_or(|i| i == c.item))
+        .filter_map(|c| {
+            let (s, t) = (c.score?, rubric.target_of(&c.dimension));
+            (s < t).then(|| GapRow {
+                run: run.id.clone(),
+                item: c.item.clone(),
+                dimension: c.dimension.clone(),
+                score: s,
+                target: t,
+                gap: t - s,
+                cell: c.clone(),
+            })
+        })
+        .collect();
+    sort_gaps(&mut v);
+    v
+}
+
+pub fn sort_gaps(v: &mut [GapRow]) {
+    v.sort_by(|a, b| {
+        b.gap
+            .total_cmp(&a.gap)
+            .then_with(|| a.item.cmp(&b.item))
+            .then_with(|| a.dimension.cmp(&b.dimension))
+            .then_with(|| a.run.cmp(&b.run))
+    });
+}
+
+/// Mean of the scored cells of an item (`aggregate: mean` rubrics only); `None` when nothing is scored.
+pub fn item_mean(run: &Run, item: &str) -> Option<f64> {
+    let s: Vec<f64> = run
+        .cells
+        .iter()
+        .filter(|c| c.item == item && c.status == "scored")
+        .filter_map(|c| c.score)
+        .collect();
+    (!s.is_empty()).then(|| s.iter().sum::<f64>() / s.len() as f64)
+}

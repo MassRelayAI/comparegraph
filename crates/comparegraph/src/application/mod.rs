@@ -28,6 +28,7 @@ pub mod propose;
 pub mod reach;
 pub mod refgc;
 pub mod relevance;
+pub mod reviews;
 pub mod retain;
 pub mod search;
 pub mod setup;

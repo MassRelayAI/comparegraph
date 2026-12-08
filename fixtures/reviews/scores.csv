@@ -1,0 +1,9 @@
+screen,dimension,score,evidence,sha
+checkout,layout,6,"grid in checkout.py:3-5 and render.py:2; see baseline:1",{{SHA}}
+checkout,copy,9,"clear labels render.py:4",{{SHA}}
+checkout,a11y,4,"no names util.py:2 and docs/notes.md",{{SHA}}
+checkout,speed,,"",{{SHA}}
+profile,layout,8,"fine render.py",{{SHA}}
+profile,copy,5,"typos checkout.py:99",{{SHA}}
+profile,a11y,,"N/A",{{SHA}}
+profile,speed,na,"not measured",{{SHA}}

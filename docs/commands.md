@@ -91,6 +91,27 @@ by an older binary: they open it without adding columns (read through temp views
 | `ui screens-of <file> [same flags]` | The reverse of `owners`: which registry screens render a repo-relative file (`apps/web/src/...`), as `page`, `child` (depth N through the page), `layout` or `layout-child`; the best role per screen. Screens whose route was not found are listed in `unmapped` (first 20, with the total in `summary`): their blast radius is unknown. | same as `owners` |
 | `ui net-diff --ours P --ref P [--screen S] [--state T] [--device D]` | The requests two products make on the same screen, state and device. Primary input: `net.behaviour` (`net-behaviour/1`, probe `--net-behaviour`) on both sides, compared as multisets of transaction fingerprints; leftovers with the same request key (`METHOD path [type]`) are `changed` (outcome). `net.shapes` (probe `--shapes`) add `shape` items. Without `net.behaviour` on both sides it compares the failed calls of the `net` block. `net.completeness` is always read: a capture that dropped events can show a difference but its status is `unknown`, never `unchanged`. Without `--screen/--state/--device` every shared capture is compared (bounded: 200 items per capture). | `--ui-root`, `--max-nodes`, `--allow-input-drift` |
 
+## Scored reviews
+
+A juror's scores of items against a rubric, each cell with the evidence it cites, checked at the commit the juror read. The engine
+records and checks; it never produces a score, and no claim, matrix or relevance verb reads these files. Design:
+[dev/scored-reviews.md](dev/scored-reviews.md). Files live under `<root>/reviews/` (or the folder `--reviews-root DIR` names, which holds
+`rubrics/` and `runs/`); each write is pinned in `meta` and logged.
+
+| Command | What it does | Flags that matter |
+|---|---|---|
+| `reviews rubric add FILE` | Snapshot a rubric (front matter `rubric, kind, item, scale_min, scale_max, target, aggregate, description` and a table with the columns `id`, `definition`, `target_means`, `target`, `applies_to`). Never changed in place: other bytes under the same name are refused. | `--by` (required), `--dry-run` |
+| `reviews rubrics` | The rubrics on file with their dimensions and targets. Also an MCP tool. | |
+| `reviews import FILE` | Record a scores CSV as one run per juror. Columns: `dimension`, `score` (a number, `na` or blank), the item column (`item` or the rubric's item noun), optional `evidence`, `sha`, `juror`, `refs`, `feature`. References (`path`, `path:line[-line]`, a bare file name) are read from `evidence` and `refs` and resolved at the run's commit. CLI only. | `--rubric`, `--repo`, `--by` (required), `--sha`, `--juror`, `--model`, `--kind`, `--round`, `--date`, `--evidence-base DIR`, `--alias NAME=PATH`, `--supersedes RUN`, `--dry-run` |
+| `reviews runs` | Recorded runs with cell counts, below-target count, `incomplete` and reference counts. Also an MCP tool. | `--rubric`, `--repo`, `--limit` |
+| `reviews show RUN` | One run: every cell with the juror's note verbatim and each reference as it resolved; `pin` says whether the file still has the sha256 stored at import. Also an MCP tool. | |
+| `reviews gap` | The scored cells below target, largest gap first, with the evidence each cites; counts of missing cells and of references resolved, unresolved and ambiguous. Default: every run no other run supersedes. Also an MCP tool. | `--rubric`, `--run`, `--item`, `--limit` |
+
+A reference resolves by the path as written (`exact`), then under each `--evidence-base`, then through `--alias`, then as the UNIQUE file of that name
+in the tree (`unique_basename`). A name two files carry is `unresolved` with its candidates; it is never guessed. A run is immutable: importing the same
+run id with other bytes is refused, and a correction is a new run (`--round N+1 --supersedes ID`). Answers carry confidence `inferred` and a
+`juror_scores` limitation.
+
 ## Surface and layer
 
 A claim can carry a `surface` tag (`real`, `sample`, `mockup`, `missing`: how much of the feature a caller can use today) and a `layer`

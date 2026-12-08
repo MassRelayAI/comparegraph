@@ -41,7 +41,7 @@ fn csv_cell(s: &str) -> String {
 }
 
 /// Write `bytes` to `path` through a temp file, fsync, rename, then re-read and compare the sha256.
-fn write_verified(path: &Path, bytes: &[u8]) -> Result<String> {
+pub(crate) fn write_verified(path: &Path, bytes: &[u8]) -> Result<String> {
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir).map_err(|e| AppError::Io(dir.to_path_buf(), e))?;
     let tmp = PathBuf::from(format!("{}.tmp", path.display()));

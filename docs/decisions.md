@@ -719,3 +719,48 @@ Provisional choices, each open to a later round:
   function ties with its own file node) must exist in the claim's run; otherwise a person re-claims.
 - **A vacuous `--expect` is also one that every non-blank line of the cited file satisfies** (two or more such lines), so `..`,
   `\S+`, `\w` are refused; a failed `--expect-literal` reports the text as written.
+
+## Scored reviews, slice 1 (2026-12-08, CG-REV-1) - provisional
+
+Design: `docs/dev/scored-reviews.md`. Slice 1 records a juror's scores and lists the cells below target; it checks `path` and
+`path:line` references only. The engine records and checks; it never produces a score, and no claim, matrix or relevance verb
+reads a review (`tests/reviews.rs`: claims, matrix and the CSV export are byte-identical before and after an import).
+
+- **Files plus `meta` pins, no schema change.** Rubrics are `<reviews>/rubrics/<name>.md`, runs are
+  `<reviews>/runs/<rubric>/<repo>/<date>-r<round>-<juror>.json`; the run id is that path without `.json`. `meta` rows
+  `review:<run-id>` (the run file's sha256) and `review-rubric:<name>`; one action-log line per rubric add and per imported run.
+  `<reviews>` is `<root>/reviews`, or the folder `--reviews-root` names (it holds `rubrics/` and `runs/` itself).
+- **Immutable.** A run id that exists with other bytes is refused (`invalid_arguments`; the hint names `--round N+1 --supersedes
+  ID`); the same bytes again are `unchanged` and log nothing. A rubric name that exists with other bytes is refused: a changed
+  rubric is a new name, so the sha256 a run pins always names the rubric it was scored against. The run file holds no timestamp
+  and only the source file's base name, so an identical re-import is byte-identical.
+- **One run per juror and per commit.** `juror` comes from the CSV column, else `--juror`; each distinct juror is one run. All
+  rows of a run name one commit (`sha` column and `--sha`, short names resolved in the clone); two commits are refused, none is
+  refused. A commit the clone lacks is `clone_unavailable`.
+- **Cells.** A score outside the rubric's scale, an unknown dimension, a dimension scored twice and a number on a dimension that
+  does not apply to the item are refused with the CSV row. Blank where the dimension applies is `missing` (the run is
+  `incomplete`; an applicable dimension the juror left out is a missing cell too). `na` needs its reason in `evidence`; blank where
+  the dimension does not apply is `na`.
+- **References come from two places**: the strict `refs` column (`;`-separated, a malformed one refuses the import) and, leniently,
+  the prose of `evidence`: a word is a reference when it is `name[:N[-M]]` and `name` has one of 22 source extensions, or is an
+  `--alias` key followed by a line. Prose that only looks like a reference becomes an `unresolved` ref, never a refusal. Provisional:
+  the extension list and the prose rule; what would change them is a real corpus whose notes lose or invent references.
+- **Resolution at the run's commit**: the path as written (`exact`), then each `--evidence-base` directory, then `--alias`, then a
+  UNIQUE basename in the tree (`unique_basename`). A basename that two files carry is `unresolved`, reason `ambiguous_basename`,
+  with up to 10 candidates; it is never guessed. A line span outside the file is `unresolved`, reason `line_out_of_range`. A
+  resolved line reference records the span's content hash and a path reference the blob id.
+- **Evidence state of a cell**: `cited` (at least one reference resolved), `unresolved` (references, none resolved), `uncited` (none).
+  A cell with one good and one bad reference is `cited`; the bad one is still listed and counted. Provisional.
+- **`reviews gap`** lists scored cells below their target (the dimension's own target, else the rubric's), largest gap first, then item,
+  dimension, run. With no `--run` it reads every run no other run supersedes. Items carry a mean only when the rubric says
+  `aggregate: mean`; gaps and means are rounded to 4 decimals. Nothing is computed beyond target minus score; no weight exists.
+  There is no gate in slice 1 (slice 4).
+- **Envelope.** `reviews import|runs|show|gap` answer with confidence `inferred` and a `juror_scores` limitation; `reviews rubrics`
+  is `observed`. Reads (`rubrics`, `runs`, `show`, `gap`) are MCP tools; `rubric add` and `import` are CLI only and need `--by`.
+- **Planning reads, writing locks.** `import --dry-run` runs every check and every resolution on a read-only store and writes nothing.
+  A real import plans on a read-only store too, so a refusal never opens a writer; the files, pins and log lines are written under
+  the store's write lock.
+- **Schema budget 65 to 70 KB.** The four review tools add about 5.6 KB of advertised output schemas (the shared $defs are repeated per tool),
+  which took the total over the 65 KB cap in `tests/output_schema.rs`; the cap is now 70 KB. The per-tool cap (1700 bytes) is unchanged.
+- **Left for later slices**: the sidecar `<file>.review.json`, `reviews check`, the other reference kinds (`test:`, `commit:`, `ui:`,
+  `blob:`, `screen:`, `attach:`), findings, trend, markdown import, the gate and export.

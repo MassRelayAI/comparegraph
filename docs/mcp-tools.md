@@ -3,7 +3,7 @@
 The tools `comparegraph mcp` serves. [`catalog.json`](catalog.json) is the machine-readable source for the tool list and the error codes; `comparegraph catalog --check` fails when it drifts from the code.
 
 `comparegraph mcp` speaks JSON-RPC 2.0 over stdio, one object per line, protocol `2025-06-18`. Every tool returns the same
-envelope as the CLI. 46 tools: 45 read-only, one write (`comparegraph_claim`). The list is generated into
+envelope as the CLI. 50 tools: 49 read-only, one write (`comparegraph_claim`). The list is generated into
 [`docs/catalog.json`](catalog.json) and checked in CI by `comparegraph catalog --check`.
 
 | Tool | Answers | Key arguments |
@@ -44,6 +44,10 @@ envelope as the CLI. 46 tools: 45 read-only, one write (`comparegraph_claim`). T
 | `comparegraph_ui_journey` | UI evidence: a journey per product (completed / partial / n/a) | `journey`; optional `products` |
 | `comparegraph_ui_coverage` | UI evidence: coverage table of a run, blank cells reported | `run` |
 | `comparegraph_ui_verify` | UI evidence: the determinism gate between two runs (also `net.failed`) | `run_a` + `run_b`, or `root_a` + `root_b` (one run per ui root); `integrity` re-hashes every evidence file and blob |
+| `comparegraph_reviews_rubrics` | Scored reviews: the rubrics on file with kind, item noun, scale, target and each dimension | optional `reviews_root` |
+| `comparegraph_reviews_runs` | Scored reviews: the recorded runs with cell counts, below-target count, incomplete and reference counts (confidence inferred: a juror's scores) | optional `rubric`, `repo`, `limit`, `reviews_root` |
+| `comparegraph_reviews_show` | Scored reviews: one run with every cell, the juror's note and how each reference resolved | `run`; optional `reviews_root` |
+| `comparegraph_reviews_gap` | Scored reviews: the scored cells below target, largest gap first, with the evidence each cites, the missing cells and the reference counts | optional `rubric`, `run`, `item`, `limit`, `reviews_root` |
 | `comparegraph_ui_limits` | UI evidence: every cap the ui tools apply (max_nodes, file size, page size, path length), its unit and what is reported when it is hit | none |
 | `comparegraph_claim` | **Write.** Record a claim | `repo`, `feature`, `family`, `verdict`, `author`, `at[]`, `searched`, `read_hits[]` (the `read_set.candidates` names, after opening each), `note`; optional `surface` (real, sample, mockup or missing) and `layer` (backend, web or phone) |
 | `comparegraph_traverse` | Reachable nodes, summary first, then one page by path confidence | `repo`, `qualified_name`, `direction`, `depth` (max 10), `max_nodes` (max 2000), `kinds`, `min_confidence`, `limit`, `cursor` |
@@ -56,7 +60,7 @@ envelope as the CLI. 46 tools: 45 read-only, one write (`comparegraph_claim`). T
 | `comparegraph_doctor` | Store and provider status | none |
 
 There is no `decide` tool: adopting or rejecting a clone is a human act on the CLI. For the same reason the store-safety
-writes (`backup`, `restore-store`, `gc`, `archive`, `restore`, `check --mark`) have no tool: they are CLI only, dry-run by
+writes (`backup`, `restore-store`, `gc`, `archive`, `restore`, `check --mark`, `reviews rubric add`, `reviews import`) have no tool: they are CLI only, dry-run by
 default where they change the store, and each appends one entry to the action log. `min_confidence` is `0.5` (default,
 includes guessed hops, labelled in `evidence`) or `1.0`. A name-only match is capped at `0.5` and never binds onto a method.
 Truncation (`depth`, `max_nodes`) is recorded in `evidence.limitations`. By hand, add this to `.mcp.json`:
@@ -76,4 +80,4 @@ other keys stay open, so the schema is always a widening of the real answer). `t
 the text content. A failed call has `ok: false`, `data: null` and an `error` with `code`, `message`, optional `hint` and a machine-readable `recovery`
 (`{kind, operation?, retryable}`; `kind` is `fix_arguments`, `retry`, `run_command`, `inspect`, `choose_candidate` or `none`). The per-tool part is
 one line of `crates/comparegraph/src/application/output_schema.rs`; `tests/output_schema.rs` calls every tool on the fixtures and validates the real
-answer against the advertised schema. Together the 45 schemas are about 62 KB on the wire (the input schemas are about 27 KB).
+answer against the advertised schema. Together the 50 schemas are about 69 KB on the wire (a test holds the total under 70 KB) (the input schemas are about 27 KB).

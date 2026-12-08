@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- `reviews`: record a juror's scored review (rubric, run, score cells with evidence checked at the run's commit) from CSV, and `reviews gap` lists the cells below target. The engine records scores; it never produces one.
+
 ## [0.1.5] - 2026-12-04
 
 ### Added

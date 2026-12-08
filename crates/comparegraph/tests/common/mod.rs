@@ -122,3 +122,92 @@ pub fn set_location_hash(root: &Path, where_sql: &str, hash: &str) {
     c.execute("DROP TRIGGER IF EXISTS location_no_update", []).unwrap();
     c.execute(&format!("UPDATE location SET content_hash = ?1 WHERE {where_sql}"), [hash]).unwrap();
 }
+
+// ---- scored reviews (CG-REV-1): a synthetic clone, a rubric and a scores CSV under fixtures/reviews/
+pub fn reviews_fixtures() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/reviews")
+}
+fn copy_tree_lf(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().flatten() {
+        let (p, q) = (e.path(), to.join(e.file_name()));
+        if e.file_type().unwrap().is_dir() {
+            copy_tree_lf(&p, &q);
+        } else {
+            std::fs::write(q, std::fs::read_to_string(p).unwrap().replace("\r\n", "\n")).unwrap();
+        }
+    }
+}
+/// Commit the working tree of `dir` with a fixed author, committer and date: the same files always give the same commit id.
+pub fn commit_fixed(dir: &Path, msg: &str) -> String {
+    let g = |args: &[&str]| {
+        let o = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "core.autocrlf=false",
+            ])
+            .args(args)
+            .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00 +0000")
+            .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00 +0000")
+            .output()
+            .unwrap();
+        assert!(
+            o.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8_lossy(&o.stdout).trim().to_string()
+    };
+    g(&["add", "."]);
+    g(&["commit", "-q", "-m", msg]);
+    g(&["rev-parse", "HEAD"])
+}
+/// Register the synthetic app clone as repo `shop` in `ws`; returns its folder and its one commit.
+pub fn add_shop(ws: &Ws) -> (PathBuf, String) {
+    let dir = ws.base.path().join("shop");
+    copy_tree_lf(&reviews_fixtures().join("app"), &dir);
+    std::fs::write(dir.join("LICENSE"), MIT).unwrap();
+    git(&dir, &["init", "-q"]);
+    let sha = commit_fixed(&dir, "shop");
+    ok(ws.root(), &["add", dir.to_str().unwrap(), "--name", "shop"]);
+    (dir, sha)
+}
+/// The fixture scores CSV with its commit filled in, written to `into`; returns the file.
+pub fn shop_csv(into: &Path, sha: &str) -> PathBuf {
+    let text = std::fs::read_to_string(reviews_fixtures().join("scores.csv"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace("{{SHA}}", sha);
+    let p = into.join("scores.csv");
+    std::fs::write(&p, text).unwrap();
+    p
+}
+pub fn shop_rubric() -> PathBuf {
+    reviews_fixtures().join("rubric.md")
+}
+/// The arguments of the standard import of the fixture CSV.
+pub fn shop_import(csv: &str) -> Vec<&str> {
+    vec![
+        "reviews",
+        "import",
+        csv,
+        "--rubric",
+        "shop-review",
+        "--repo",
+        "shop",
+        "--by",
+        "tester",
+        "--juror",
+        "jury-a",
+        "--date",
+        "2026-12-08",
+        "--alias",
+        "baseline=src/cart/checkout.py",
+    ]
+}

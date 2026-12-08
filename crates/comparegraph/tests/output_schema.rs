@@ -205,6 +205,10 @@ fn calls() -> Vec<(&'static str, Value, usize)> {
         ("comparegraph_dead_code", json!({"repo":"a"}), 0),
         ("comparegraph_health", json!({"repo":"a"}), 0),
         ("comparegraph_doctor", json!({}), 0),
+        ("comparegraph_reviews_rubrics", json!({}), 0),
+        ("comparegraph_reviews_runs", json!({}), 0),
+        ("comparegraph_reviews_show", json!({"run":"nope/nope/nope"}), 0),
+        ("comparegraph_reviews_gap", json!({}), 0),
         ("comparegraph_ui_limits", json!({}), 0),
         ("comparegraph_ui_products", json!({}), 0),
         ("comparegraph_ui_screens", json!({"product":"cluttered"}), 0),
@@ -330,5 +334,39 @@ fn the_advertised_schemas_are_compact_and_share_their_definitions() {
         assert!(s.len() <= 1700, "{} output schema is {} bytes", t["name"], s.len());
         assert!(t["outputSchema"]["$defs"].is_object());
     }
-    assert!(total <= 65_000, "all output schemas together are {total} bytes");
+    assert!(total <= 70_000, "all output schemas together are {total} bytes");
+}
+
+#[test]
+fn recorded_reviews_answer_inside_their_advertised_schemas() {
+    let (ws, _a, _b) = fixture();
+    let (_d, sha) = common::add_shop(&ws);
+    let work = tempfile::tempdir().unwrap();
+    let csv = common::shop_csv(work.path(), &sha);
+    common::ok(ws.root(), &["reviews", "rubric", "add", common::shop_rubric().to_str().unwrap(), "--by", "t"]);
+    let c = csv.to_string_lossy().into_owned();
+    common::ok(ws.root(), &common::shop_import(&c));
+    let mut m = Mcp::start(ws.root());
+    let list = m.rpc("tools/list", json!({}))["result"]["tools"].clone();
+    let run = "shop-review/shop/2026-12-08-r1-jury-a";
+    for (name, args) in [
+        ("comparegraph_reviews_rubrics", json!({})),
+        ("comparegraph_reviews_runs", json!({})),
+        ("comparegraph_reviews_show", json!({"run": run})),
+        ("comparegraph_reviews_gap", json!({})),
+        ("comparegraph_reviews_gap", json!({"run": run, "item": "checkout", "limit": 1})),
+    ] {
+        let r = m.call(name, args);
+        let env = envelope(&r);
+        assert_eq!(env["ok"], true, "{name}: {env}");
+        let schema = list.as_array().unwrap().iter().find(|t| t["name"] == name).unwrap()["outputSchema"].clone();
+        let mut errs = vec![];
+        validate(&schema, &schema, &env, "$", &mut errs);
+        assert!(errs.is_empty(), "{name}: {errs:?}");
+        assert_eq!(r["structuredContent"], env);
+        assert_eq!(env["evidence"]["confidence"], if name.ends_with("rubrics") { "observed" } else { "inferred" }, "{name}");
+    }
+    // the write verbs are CLI only: no tool imports or adds a rubric
+    let names: Vec<&str> = list.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(!names.iter().any(|n| n.contains("import") || n.contains("rubric_add")));
 }

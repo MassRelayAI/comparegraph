@@ -1,5 +1,5 @@
 //! MCP stdio server: JSON-RPC 2.0, one object per line. Tools run the same verbs as the CLI and return the same envelope.
-use crate::adapters::cli::{envelope_for, Cli, Cmd, FamilyCmd, GovernanceCmd, UiCmd};
+use crate::adapters::cli::{envelope_for, Cli, Cmd, FamilyCmd, GovernanceCmd, ReviewsCmd, UiCmd};
 use crate::adapters::envelope::Envelope;
 use crate::application::AppError;
 use serde_json::{json, Value};
@@ -27,6 +27,12 @@ fn ui_schema(props: Value, required: &[&str]) -> Value {
         .unwrap()
         .clone(),
     );
+    schema(p, required)
+}
+/// A schema for the `reviews_*` tools: the given properties plus the shared `reviews_root`.
+fn reviews_schema(props: Value, required: &[&str]) -> Value {
+    let mut p = props;
+    p.as_object_mut().unwrap().extend(json!({ "reviews_root": {"type":"string","description":"the folder holding rubrics/ and runs/ (default: <server root>/reviews)"} }).as_object().unwrap().clone());
     schema(p, required)
 }
 fn tool(name: &str, desc: &str, input: Value) -> Value {
@@ -188,6 +194,12 @@ fn tools_base() -> Vec<Value> {
             "journey":{"type":"string"}, "products":{"type":"string","description":"comma list"} }), &["journey"])),
         tool("comparegraph_ui_coverage", "UI evidence: the coverage table of a run (captured / n/a / failed per product); a blank cell makes the run incomplete and is listed.", ui_schema(json!({"run":{"type":"string"}}), &["run"])),
         tool("comparegraph_ui_verify", "UI evidence: the determinism gate. FAILS (check_failed) on any difference, a partial comparison, a key on one side only, an unstable capture, inputs that differ (unless allow_input_drift) or, with integrity, a changed file. For every capture key present in both runs, domHash and metrics must be equal, the image dHash within 4 bits and net.failed equal; every difference is reported (check_failed with the list in data when any). Give run_a and run_b (two runs of one root; refused when they share evidence files) or root_a and root_b (two ui roots holding one run each, matched without the version).", ui_schema(json!({"run_a":{"type":"string"}, "run_b":{"type":"string"}, "root_a":{"type":"string","description":"ui root holding one run"}, "root_b":{"type":"string","description":"ui root holding one run"}, "integrity":{"type":"boolean","description":"also re-hash every evidence file and image blob of both runs against the digests the probe recorded"}}), &[])),
+        tool("comparegraph_reviews_rubrics", "Scored reviews: the rubrics on file (kind, item noun, scale, target, each dimension with its definition, target and which items it applies to). Reads files only.", reviews_schema(json!({}), &[])),
+        tool("comparegraph_reviews_runs", "Scored reviews: the recorded runs (rubric, repo, commit, date, juror, round, cell counts, below-target count, incomplete, reference counts). Scores are a juror's judgement (confidence inferred); the engine only checks that cited paths and lines exist at the run's commit.", reviews_schema(json!({
+            "rubric":{"type":"string"}, "repo":{"type":"string"}, "limit":{"type":"integer","minimum":1,"maximum":2000,"description":"rows listed, default 200"} }), &[])),
+        tool("comparegraph_reviews_show", "Scored reviews: one run with every cell (score or na or missing, the juror's note verbatim, each reference and how it resolved: exact, evidence_base, alias or unique_basename; an ambiguous bare name is unresolved with its candidates).", reviews_schema(json!({ "run":{"type":"string","description":"run id <rubric>/<repo>/<date>-r<round>-<juror>"} }), &["run"])),
+        tool("comparegraph_reviews_gap", "Scored reviews: the scored cells below target (target from the rubric, never computed), largest gap first then item and dimension, each with the evidence it cites; counts of missing cells and of references resolved, unresolved and ambiguous. Default: every run not superseded by another.", reviews_schema(json!({
+            "rubric":{"type":"string"}, "run":{"type":"string"}, "item":{"type":"string"}, "limit":{"type":"integer","minimum":1,"maximum":2000,"description":"rows listed, default 200"} }), &[])),
         tool("comparegraph_doctor", "Report the store and every provider. Returns a compact envelope.", schema(json!({}), &[])),
     ]
 }
@@ -264,6 +276,10 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
         "comparegraph_matrix" => &["family", "relate", "reach", "layer"],
         "comparegraph_parity" => &["family", "repo"],
         "comparegraph_surfaces" => &["repo", "a11y_dir", "product"],
+        "comparegraph_reviews_rubrics" => &["reviews_root"],
+        "comparegraph_reviews_runs" => &["rubric", "repo", "limit", "reviews_root"],
+        "comparegraph_reviews_show" => &["run", "reviews_root"],
+        "comparegraph_reviews_gap" => &["rubric", "run", "item", "limit", "reviews_root"],
         n if n.starts_with("comparegraph_ui_") => match n {
             "comparegraph_ui_products" => &["ui_root", "max_nodes"],
             "comparegraph_ui_screens" | "comparegraph_ui_system" => &["product", "ui_root", "max_nodes"],
@@ -519,6 +535,19 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
             reach: str_arg(a, "reach")?,
             layer: str_arg(a, "layer")?,
         },
+        n if n.starts_with("comparegraph_reviews_") => {
+            let limit = match a.get("limit") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(uint_arg(a, "limit", 200)?),
+            };
+            let what = match n {
+                "comparegraph_reviews_rubrics" => ReviewsCmd::Rubrics,
+                "comparegraph_reviews_runs" => ReviewsCmd::Runs { rubric: str_arg(a, "rubric")?, repo: str_arg(a, "repo")?, limit },
+                "comparegraph_reviews_show" => ReviewsCmd::Show { run: req(a, "run")? },
+                _ => ReviewsCmd::Gap { rubric: str_arg(a, "rubric")?, run: str_arg(a, "run")?, item: str_arg(a, "item")?, limit },
+            };
+            Cmd::Reviews { reviews_root: str_arg(a, "reviews_root")?.map(PathBuf::from), what }
+        }
         "comparegraph_surfaces" => Cmd::Surfaces { repo: str_arg(a, "repo")?, a11y_dir: str_arg(a, "a11y_dir")?.map(PathBuf::from), product: str_arg(a, "product")? },
         "comparegraph_parity" => Cmd::Parity { family: req(a, "family")?, repo: str_arg(a, "repo")? },
         "comparegraph_claim" => {

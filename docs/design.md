@@ -297,6 +297,18 @@ Against REA (MIT, commit a016743; massrelay `REA-ADOPTION-MAP.md` section 0) Com
 - **UI to code join.** `ui owners` and `ui screens-of` (CMP-UI-LOOP round 3) join a registry screen to the files of the root repo's web app: registry route -> JSX route table (nested paths joined, layouts kept) -> page file -> render/import closure, depth-bounded. Deterministic text reads over the stored root graph's file list; a route with no literal is `route_unmapped`, never guessed. See `docs/commands.md`.
 - **Network behaviour.** `ui net-diff` compares the probe's `net.behaviour` (`net-behaviour/1`: fingerprinted transactions), `net.shapes` and `net.completeness` (the REA completeness ledger). `ui verify` treats a truncated capture as an incomplete comparison.
 
+## 9f. Scored reviews - files, not schema (CG-REV-1, 2026-12-08)
+
+A juror's scores of items against a rubric are not claims: a claim says what a clone has, a review says how well. They live as files
+under the workspace (`reviews/rubrics/<name>.md`, `reviews/runs/<rubric>/<repo>/<date>-r<round>-<juror>.json`), pinned by a `meta` row
+(`review:<run-id>` = the run file's sha256) and logged in the action log, with no `store/schema.sql` change and no new dependency. The engine
+records and checks: every cited path and line is resolved at the run's commit (the path, an `--evidence-base`, an `--alias`, or a unique
+basename; an ambiguous one is `unresolved` with its candidates) and its content hash is kept; the score itself is the juror's, so every review
+answer carries confidence `inferred` and a `juror_scores` limitation. A run is immutable; a correction is a new run that names it. Reviews never write
+a claim, location or decision, and matrix, parity and relevance never read them (a test holds claims, matrix and the CSV export byte-identical across an
+import). Targets and scales come from the rubric file; no formula is compiled in. Slice 1: `reviews rubric add|rubrics|import|runs|show|gap`
+(`docs/commands.md`); the rest of the plan is `docs/dev/scored-reviews.md`; the choices are in `docs/decisions.md`.
+
 ## 15. Standards honoured (so nothing here is a private format)
 MCP (tools/list, JSON Schema inputs and outputs, stdio transport) · JSON Schema 2020-12 for every contract · SPDX identifiers for
 licences · RFC 4180 CSV · JSON Lines for the plugin protocol · Obsidian conventions for the vault (YAML front matter, `[[wikilinks]]`,
