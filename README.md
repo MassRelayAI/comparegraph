@@ -18,7 +18,7 @@
   <a href="docs/reports/README.md">Reports</a>
 </p>
 
-<!-- sources: Cargo.toml (licence, rust-version); docs/catalog.json (18 tools); walker.rs language_for (29 languages); application/setup.rs (12 clients, the Agents table order); .github/workflows/ci.yml; release.yml (five platform builds, SHA256SUMS); docs/assets/hero.svg (cells from fixtures/gold-map, final rows); docs/reports/2026-10-24-first-result-time.md (times); docs/assets/ui.svg (numbers from the golden tests/golden/ui/diff-room.json: layoutDiff nav columns 3 vs 1, primaries 0 vs 1; styleDiff type sizes 11 vs 6, colours 23 vs 12, onScale4 0.71 vs 0.96) -->
+<!-- sources: Cargo.toml (licence, rust-version); docs/catalog.json (53 tools); walker.rs language_for (29 languages); application/setup.rs (12 clients, the Agents table order); .github/workflows/ci.yml; release.yml (five platform builds, SHA256SUMS); docs/assets/hero.svg (cells from fixtures/gold-map, final rows); docs/reports/2026-10-24-first-result-time.md (times); docs/assets/ui.svg (numbers from the golden tests/golden/ui/diff-room.json: layoutDiff nav columns 3 vs 1, primaries 0 vs 1; styleDiff type sizes 11 vs 6, colours 23 vs 12, onScale4 0.71 vs 0.96) -->
 
 You keep clones of the projects you care about, your own and other people's, and you write down the features you want to compare. CompareGraph reads every clone into one graph and helps you, or your coding agent, fill in a table of features against repositories. Each answer is `has`, `partial` or `none`, and each points at the code, or at the search that found nothing. It also compares screens, not only code: the same page in two products, measured from its structure, with screenshots as context ([below](#compare-screens-not-only-code)). It is free and open source (Apache-2.0), one program on your machine; it reads clones and never runs them, and the engine never calls an AI model or the network.
 
@@ -283,27 +283,38 @@ comparegraph ui verify --root-a ./run1 --root-b ./run2                    # the 
 
 The file formats are in [`docs/decisions.md`](docs/decisions.md); `fixtures/ui-contract/` is a real probe output that the tests read with every verb.
 
+## Scored reviews
+
+New in 0.1.6. A juror, a person or a model, scores items (screens, engines, flows) against a rubric, and CompareGraph records those scores with the evidence each one cites, checked at the commit the juror read. The rubric holds every number: scales, targets and which dimensions apply. It records and checks; it never produces a score.
+
+- **Gap to target.** `reviews gap` lists the scored cells below target, largest gap first, with the evidence each cites and the open findings on it.
+- **Trend across rounds.** A correction is a new round naming the run it supersedes; `reviews trend` shows each cell's change over time.
+- **Findings with fix commits.** A finding keeps its id across rounds; one marked `fixed` must name a commit in the run's history.
+- **A gate.** `reviews gap --gate advisory` reports and exits 0; `--gate enforce` exits 1 on a cell below target, or with `--baseline FILE` only on a cell that is new below target or scored lower.
+- **A firewall.** Reviews never write a claim, a location or a decision, and `matrix`, `parity` and `relevance` never read them. Scores are `inferred`, and every answer says so (`juror_scores` limitation).
+
+```bash
+comparegraph reviews rubric add rubric.md --by me                            # snapshot the rubric: dimensions, scale, target
+comparegraph reviews import scores.csv --rubric shop-review --repo app --by me   # one run per juror; every cited path:line is resolved at the run's commit
+comparegraph reviews gap --rubric shop-review                                # the cells below target
+comparegraph reviews trend --rubric shop-review                              # the same cells across rounds
+comparegraph reviews check                                                   # pins, references and fix commits still hold; aged_cells is the re-score list
+```
+
+Add `--dry-run` to `rubric add` or `import` to check without writing. A synthetic rubric and scores file are in `fixtures/reviews/`; flags, file formats and `reviews export` are in [Commands](docs/commands.md#scored-reviews); the design is [`docs/dev/scored-reviews.md`](docs/dev/scored-reviews.md).
+
 ## What's new in 0.1.4
 
-**Say how much of a feature is real.** A claim can carry a `--surface` (`real`, `sample`, `mockup`, `missing`) and a `--layer` (`backend`, `web`, `phone`). Each layer is its own series, so one feature can hold a backend, a web and a phone claim at once. The engine keeps the one rule that makes the tags worth having: only `real` counts as `has`. A `sample` reads `partial`, a `mockup` or `missing` reads `none`. Older claims have neither tag and read as before.
+**Say how much of a feature is real.** A claim can carry a `--surface` (`real`, `sample`, `mockup`, `missing`) and a `--layer` (`backend`, `web`, `phone`). Each layer is its own series, and only `real` counts as `has`: a `sample` reads `partial`, a `mockup` or `missing` reads `none`. Older claims have neither tag and read as before. `parity` answers "where has the phone fallen behind the web" per feature, with counts (`same`, `web_ahead`, `phone_ahead`); it is also an MCP tool.
 
 ```bash
 comparegraph claim ours chat.send has --author me --at web/src/Chat.tsx:40-60  --layer web   --surface real
 comparegraph claim ours chat.send has --author me --at phone/Chat.tsx:10-30     --layer phone --surface sample
-comparegraph matrix chat --layer phone     # one column per clone, the phone claim only: this cell reads partial
+comparegraph matrix chat --layer phone     # the phone claim only: this cell reads partial
 comparegraph parity chat                   # per feature: backend, web, phone, and which front end is ahead
 ```
 
-`parity` answers "where has the phone fallen behind the web" in one command, from the claims, with counts (`same`, `web_ahead`, `phone_ahead`). It is also an MCP tool (`comparegraph_parity`, 45 tools now).
-
-**Follow an HTTP call across languages.** A build now links a route registered on the server (axum `.route("/p", get(h))`, express `app.get('/p', h)`, fastapi `@app.get("/p")`) to the client calls that name its path (`fetch('/p')`, `api.get(`/p/${id}`)`, a `get<T>('/p')` helper) and to the handler it names. `:id`, `{id}` and `${..}` all read as one parameter, a leading `/api` and a `.nest("/v2", ..)` prefix are tolerated, and every such edge is confidence 0.5: a match by name across files, never 1.0.
-
-```bash
-comparegraph impact app server/src/main.rs::room_runway   # route:/rooms/{}/runway, then web/src/api.ts::runway
-comparegraph dead-code app                                # a handler a route names is live; routes_without_client lists the rest
-```
-
-A route nobody calls is a list to read, not a verdict: a webhook or a health check has no client in the repo. Details in [`docs/commands.md`](docs/commands.md).
+**Follow an HTTP call across languages.** A build links a route registered on the server (axum, express, fastapi) to the client calls that name its path and to its handler. Every such edge is confidence 0.5, a match by name across files, never 1.0; a route nobody calls is a list to read, not a verdict. `impact`, `traverse` and `dead-code` follow these edges; details in [`docs/commands.md`](docs/commands.md).
 
 ## Keeping the store safe
 
@@ -341,7 +352,7 @@ Global options `--root` and `--pretty`, then verbs in four groups: build and ins
 
 ### MCP tools
 
-`comparegraph mcp` serves eighteen tools over stdio (seventeen read-only, one write: `comparegraph_claim`); there is deliberately no `decide` tool. [MCP tools](docs/mcp-tools.md) has the table; `docs/catalog.json` is the machine-readable source and `catalog --check` guards it in CI.
+`comparegraph mcp` serves 53 tools over stdio (52 read-only, one write: `comparegraph_claim`); there is deliberately no `decide` tool. [MCP tools](docs/mcp-tools.md) has the table; `docs/catalog.json` is the machine-readable source and `catalog --check` guards it in CI.
 
 ### The vault, configuration, library
 
@@ -588,9 +599,9 @@ Nothing below exists yet, and the maintainer decides the order. Full list with t
 | [`docs/dev/language-fixtures.md`](docs/dev/language-fixtures.md) | One fixture per grammar, the committed digests, how to re-gold after a grammar bump |
 | [`docs/usage.md`](docs/usage.md) | What you get, configuration, the vault, library usage |
 | [`docs/commands.md`](docs/commands.md) | The CLI reference |
-| [`docs/mcp-tools.md`](docs/mcp-tools.md) | The 18 MCP tools |
+| [`docs/mcp-tools.md`](docs/mcp-tools.md) | The 53 MCP tools |
 | [`docs/faq.md`](docs/faq.md), [`docs/troubleshooting.md`](docs/troubleshooting.md) | Questions and fixes |
-| [`docs/catalog.json`](docs/catalog.json) | The 18 MCP tools and 9 error codes, generated and CI-checked |
+| [`docs/catalog.json`](docs/catalog.json) | The 53 MCP tools and 25 error codes, generated and CI-checked |
 | [`docs/decisions.md`](docs/decisions.md) | Every provisional choice, the alternative, and what would change it |
 | [`docs/design.md`](docs/design.md) | The design |
 | [`docs/roadmap.md`](docs/roadmap.md) | What comes next and what each plan left behind, with the measurement behind every item |
