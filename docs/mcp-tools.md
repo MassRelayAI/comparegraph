@@ -3,7 +3,7 @@
 The tools `comparegraph mcp` serves. [`catalog.json`](catalog.json) is the machine-readable source for the tool list and the error codes; `comparegraph catalog --check` fails when it drifts from the code.
 
 `comparegraph mcp` speaks JSON-RPC 2.0 over stdio, one object per line, protocol `2025-06-18`. Every tool returns the same
-envelope as the CLI. 50 tools: 49 read-only, one write (`comparegraph_claim`). The list is generated into
+envelope as the CLI. 53 tools: 52 read-only, one write (`comparegraph_claim`). The list is generated into
 [`docs/catalog.json`](catalog.json) and checked in CI by `comparegraph catalog --check`.
 
 | Tool | Answers | Key arguments |
@@ -48,6 +48,9 @@ envelope as the CLI. 50 tools: 49 read-only, one write (`comparegraph_claim`). T
 | `comparegraph_reviews_runs` | Scored reviews: the recorded runs with cell counts, below-target count, incomplete and reference counts (confidence inferred: a juror's scores) | optional `rubric`, `repo`, `limit`, `reviews_root` |
 | `comparegraph_reviews_show` | Scored reviews: one run with every cell, the juror's note and how each reference resolved | `run`; optional `reviews_root` |
 | `comparegraph_reviews_gap` | Scored reviews: the scored cells below target, largest gap first, with the evidence each cites, the missing cells and the reference counts | optional `rubric`, `run`, `item`, `limit`, `reviews_root` |
+| `comparegraph_reviews_check` | Scored reviews: every run against its files and the clone (pins, rubric hashes, each reference at the run's commit, fix commits); problems answer `check_failed`; `aged_cells` is the re-score list | optional `against`, `ui_root`, `reviews_root` |
+| `comparegraph_reviews_findings` | Scored reviews: findings with their status per run and their trail across rounds | optional `rubric`, `run`, `open`, `limit`, `reviews_root` |
+| `comparegraph_reviews_trend` | Scored reviews: scores over time, one series per rubric, repo, item and dimension | optional `rubric`, `item`, `dimension`, `limit`, `reviews_root` |
 | `comparegraph_ui_limits` | UI evidence: every cap the ui tools apply (max_nodes, file size, page size, path length), its unit and what is reported when it is hit | none |
 | `comparegraph_claim` | **Write.** Record a claim | `repo`, `feature`, `family`, `verdict`, `author`, `at[]`, `searched`, `read_hits[]` (the `read_set.candidates` names, after opening each), `note`; optional `surface` (real, sample, mockup or missing) and `layer` (backend, web or phone) |
 | `comparegraph_traverse` | Reachable nodes, summary first, then one page by path confidence | `repo`, `qualified_name`, `direction`, `depth` (max 10), `max_nodes` (max 2000), `kinds`, `min_confidence`, `limit`, `cursor` |
@@ -80,4 +83,4 @@ other keys stay open, so the schema is always a widening of the real answer). `t
 the text content. A failed call has `ok: false`, `data: null` and an `error` with `code`, `message`, optional `hint` and a machine-readable `recovery`
 (`{kind, operation?, retryable}`; `kind` is `fix_arguments`, `retry`, `run_command`, `inspect`, `choose_candidate` or `none`). The per-tool part is
 one line of `crates/comparegraph/src/application/output_schema.rs`; `tests/output_schema.rs` calls every tool on the fixtures and validates the real
-answer against the advertised schema. Together the 50 schemas are about 69 KB on the wire (a test holds the total under 70 KB) (the input schemas are about 27 KB).
+answer against the advertised schema. Together the 53 schemas are about 73 KB on the wire (a test holds the total under 75 KB) (the input schemas are about 27 KB).

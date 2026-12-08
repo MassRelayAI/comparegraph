@@ -993,8 +993,9 @@ pub enum ReviewsCmd {
         /// ui | engine | flow (default: the rubric's)
         #[arg(long)]
         kind: Option<String>,
-        #[arg(long, default_value_t = 1)]
-        round: u32,
+        /// the round (default 1)
+        #[arg(long)]
+        round: Option<u32>,
         /// YYYY-MM-DD (default: today, UTC)
         #[arg(long)]
         date: Option<String>,
@@ -1007,6 +1008,12 @@ pub enum ReviewsCmd {
         /// the run id this one corrects
         #[arg(long)]
         supersedes: Option<String>,
+        /// findings.csv (id,item,dimension,severity,status,title,refs,commit) recorded with this run
+        #[arg(long)]
+        findings: Option<PathBuf>,
+        /// the folder holding ui/ that `ui:` and `blob:` references are read from
+        #[arg(long = "ui-root")]
+        ui_root: Option<PathBuf>,
         /// check everything, resolve every reference, write nothing
         #[arg(long = "dry-run")]
         dry_run: bool,
@@ -1034,6 +1041,55 @@ pub enum ReviewsCmd {
         /// rows listed (default 200, max 2000)
         #[arg(long)]
         limit: Option<usize>,
+        /// advisory (report, exit 0) or enforce (exit 1 when a cell is below target, or worse than --baseline)
+        #[arg(long)]
+        gate: Option<String>,
+        /// an earlier `reviews gap` answer saved as JSON: only cells new below target or scored lower fail the gate
+        #[arg(long)]
+        baseline: Option<PathBuf>,
+    },
+    /// Every run against the files and the clone: pins, rubric hashes, references at the run's commit, fix commits; aged cells are the re-score list
+    Check {
+        /// the ref the cited spans are compared against for aged_cells (default HEAD)
+        #[arg(long)]
+        against: Option<String>,
+        /// the folder holding ui/ for `ui:` and `blob:` references
+        #[arg(long = "ui-root")]
+        ui_root: Option<PathBuf>,
+    },
+    /// Findings with their status in the run and their trail across rounds
+    Findings {
+        #[arg(long)]
+        rubric: Option<String>,
+        #[arg(long)]
+        run: Option<String>,
+        /// only findings not fixed
+        #[arg(long)]
+        open: bool,
+        #[arg(long)]
+        limit: Option<usize>,
+    },
+    /// Scores over time: one series per rubric, repo, item and dimension, in date and round order
+    Trend {
+        #[arg(long)]
+        rubric: Option<String>,
+        #[arg(long)]
+        item: Option<String>,
+        #[arg(long)]
+        dimension: Option<String>,
+        #[arg(long)]
+        limit: Option<usize>,
+    },
+    /// Write the recorded runs out as csv, json or md (what import reads) into a folder
+    Export {
+        /// csv | json | md
+        format: String,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        rubric: Option<String>,
+        #[arg(long)]
+        run: Option<String>,
     },
 }
 #[derive(Subcommand)]
@@ -1149,6 +1205,10 @@ fn verb_of(c: &Cmd) -> &'static str {
             ReviewsCmd::Runs { .. } => "reviews-runs",
             ReviewsCmd::Show { .. } => "reviews-show",
             ReviewsCmd::Gap { .. } => "reviews-gap",
+            ReviewsCmd::Check { .. } => "reviews-check",
+            ReviewsCmd::Findings { .. } => "reviews-findings",
+            ReviewsCmd::Trend { .. } => "reviews-trend",
+            ReviewsCmd::Export { .. } => "reviews-export",
         },
         Cmd::Ui { what, .. } => match what {
             UiCmd::Products => "ui-products",
@@ -1426,7 +1486,7 @@ pub fn envelope_for(cli: &Cli) -> Envelope {
                     | Cmd::Ui { what: UiCmd::Diff { .. } | UiCmd::Matrix { .. } | UiCmd::NavDiff { .. } | UiCmd::NetDiff { .. } | UiCmd::GraphDiff { .. } | UiCmd::Verify { .. } | UiCmd::StructureDiff { .. }, .. }
             ) {
                 "derived"
-            } else if matches!(cli.cmd, Cmd::Reviews { what: ReviewsCmd::Import { .. } | ReviewsCmd::Runs { .. } | ReviewsCmd::Show { .. } | ReviewsCmd::Gap { .. }, .. }) {
+            } else if matches!(cli.cmd, Cmd::Reviews { what: ReviewsCmd::Import { .. } | ReviewsCmd::Runs { .. } | ReviewsCmd::Show { .. } | ReviewsCmd::Gap { .. } | ReviewsCmd::Check { .. } | ReviewsCmd::Findings { .. } | ReviewsCmd::Trend { .. }, .. }) {
                 "inferred"
             } else if matches!(cli.cmd, Cmd::Claim { .. }) {
                 match v["confidence"].as_str() {
@@ -2129,7 +2189,7 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
             match what {
                 ReviewsCmd::Rubric { what: RubricCmd::Add { file, by, dry_run } } => rw::rubric_add(&cli.root, rr, file, by, *dry_run)?,
                 ReviewsCmd::Rubrics => rw::rubrics(&cli.root, rr)?,
-                ReviewsCmd::Import { file, rubric, repo, by, sha, juror, model, kind, round, date, evidence_base, alias, supersedes, dry_run } => rw::import(
+                ReviewsCmd::Import { file, rubric, repo, by, sha, juror, model, kind, round, date, evidence_base, alias, supersedes, findings, ui_root, dry_run } => rw::import(
                     &cli.root,
                     rr,
                     &rw::ImportOpts {
@@ -2146,12 +2206,18 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
                         evidence_base,
                         aliases: alias,
                         supersedes: supersedes.as_deref(),
+                        findings: findings.as_deref(),
+                        ui_root: ui_root.as_deref(),
                         dry_run: *dry_run,
                     },
                 )?,
                 ReviewsCmd::Runs { rubric, repo, limit } => rw::runs(&cli.root, rr, rubric.as_deref(), repo.as_deref(), *limit)?,
                 ReviewsCmd::Show { run } => rw::show(&cli.root, rr, run)?,
-                ReviewsCmd::Gap { rubric, run, item, limit } => rw::gap(&cli.root, rr, rubric.as_deref(), run.as_deref(), item.as_deref(), *limit)?,
+                ReviewsCmd::Gap { rubric, run, item, limit, gate, baseline } => rw::gap(&cli.root, rr, rubric.as_deref(), run.as_deref(), item.as_deref(), *limit, gate.as_deref(), baseline.as_deref())?,
+                ReviewsCmd::Check { against, ui_root } => crate::application::reviews_more::check(&cli.root, rr, against.as_deref(), ui_root.as_deref())?,
+                ReviewsCmd::Findings { rubric, run, open, limit } => crate::application::reviews_more::findings(&cli.root, rr, rubric.as_deref(), run.as_deref(), *open, *limit)?,
+                ReviewsCmd::Trend { rubric, item, dimension, limit } => crate::application::reviews_more::trend(&cli.root, rr, rubric.as_deref(), item.as_deref(), dimension.as_deref(), *limit)?,
+                ReviewsCmd::Export { format, out, rubric, run } => crate::application::reviews_more::export(&cli.root, rr, format, out, rubric.as_deref(), run.as_deref())?,
             }
         }
         Cmd::Surfaces { repo, a11y_dir, product } => crate::application::surfaces::surfaces(&cli.root, repo.as_deref(), a11y_dir.as_deref(), product.as_deref())?,

@@ -250,11 +250,17 @@ impl Rubric {
 /// A reference to code: `path` or `path:line[-line]`, as written. Slice 1 knows these two kinds only.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RefSpec {
+    /// path | test | commit | ui | blob | screen | attach
+    pub kind: String,
+    /// the path for `path`; `<path>::<name>` for `test`; the rest of the reference for the other kinds
     pub name: String,
     pub lines: Option<(usize, usize)>,
 }
 impl RefSpec {
     pub fn text(&self) -> String {
+        if self.kind != "path" {
+            return format!("{}:{}", self.kind, self.name);
+        }
         match self.lines {
             None => self.name.clone(),
             Some((a, b)) if a == b => format!("{}:{a}", self.name),
@@ -285,9 +291,9 @@ pub fn parse_ref(tok: &str) -> Result<RefSpec, String> {
     if t.is_empty() {
         return Err("empty reference".into());
     }
-    if let Some((kind, _)) = t.split_once(':') {
+    if let Some((kind, rest)) = t.split_once(':') {
         if LATER_KINDS.contains(&kind) {
-            return Err(format!("`{t}`: references of kind `{kind}:` are not read by this version (path and path:line only)"));
+            return parse_kind(kind, rest, t);
         }
     }
     let (name, lines) = match t.rsplit_once(':') {
@@ -299,20 +305,56 @@ pub fn parse_ref(tok: &str) -> Result<RefSpec, String> {
         ),
         _ => (t, None),
     };
-    if name.is_empty()
-        || name.contains(char::is_whitespace)
-        || name.contains('\\')
-        || name.starts_with('/')
-        || name.contains(':')
-        || name.split('/').any(|c| c == ".." || c.is_empty())
-    {
+    if name.contains(':') || !safe_path(name) {
         return Err(format!(
             "`{t}`: not a repo-relative path (no spaces, backslashes, `..` or a leading `/`)"
         ));
     }
     Ok(RefSpec {
+        kind: "path".into(),
         name: name.to_string(),
         lines,
+    })
+}
+
+fn safe_path(p: &str) -> bool {
+    !(p.is_empty()
+        || p.contains(char::is_whitespace)
+        || p.contains('\\')
+        || p.starts_with('/')
+        || p.split('/').any(|c| c == ".." || c.is_empty()))
+}
+
+fn hex(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The kinds beyond a path: `test:<path>::<name>`, `commit:<sha>`, `ui:<product>/<screen>/<state>/<viewport>-<seat>`,
+/// `blob:<sha256>`, `screen:<framework>:<name>`, `attach:<file>`.
+fn parse_kind(kind: &str, rest: &str, t: &str) -> Result<RefSpec, String> {
+    let ok = match kind {
+        "test" => rest.split_once("::").is_some_and(|(p, n)| {
+            safe_path(p) && !n.is_empty() && !n.contains(char::is_whitespace)
+        }),
+        "commit" => hex(rest) && (7..=40).contains(&rest.len()),
+        "blob" => hex(rest) && rest.len() == 64,
+        "ui" => safe_path(rest) && rest.split('/').count() == 4,
+        "screen" => {
+            !rest.contains(char::is_whitespace)
+                && rest
+                    .split_once(':')
+                    .is_some_and(|(f, n)| !f.is_empty() && !n.is_empty())
+        }
+        "attach" => safe_path(rest),
+        _ => false,
+    };
+    if !ok {
+        return Err(format!("`{t}`: not a valid `{kind}:` reference"));
+    }
+    Ok(RefSpec {
+        kind: kind.into(),
+        name: rest.to_string(),
+        lines: None,
     })
 }
 
@@ -340,7 +382,8 @@ pub fn extract_refs(text: &str, known: &BTreeSet<String>) -> Vec<RefSpec> {
             .rsplit_once('.')
             .is_some_and(|(stem, e)| !stem.is_empty() && PROSE_EXT.contains(&e));
         let alias_ok = lines.is_some() && known.contains(name);
-        if !(ext_ok || alias_ok) {
+        // a bare file name with no line stays in the note: only `path:line`, an alias with a line, or a path with a folder is a reference
+        if !((ext_ok && (lines.is_some() || name.contains('/'))) || alias_ok) {
             continue;
         }
         let Ok(s) = parse_ref(&match lines {
@@ -445,6 +488,8 @@ pub struct Run {
     pub evidence_base: Vec<String>,
     pub aliases: BTreeMap<String, String>,
     pub cells: Vec<Cell>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub findings: Vec<Finding>,
 }
 
 /// The evidence state of a cell from its references.
@@ -730,4 +775,189 @@ pub fn item_mean(run: &Run, item: &str) -> Option<f64> {
         .filter_map(|c| c.score)
         .collect();
     (!s.is_empty()).then(|| s.iter().sum::<f64>() / s.len() as f64)
+}
+
+// ---------------------------------------------------------------- findings and markdown
+
+/// A finding the juror raised: stable id across rounds, its status in this run (the trail is the run sequence).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Finding {
+    pub id: String,
+    pub item: String,
+    pub dimension: String,
+    pub severity: String,
+    pub status: String, // open | fixed | partly | not
+    pub title: String,
+    pub refs: Vec<RefRes>,
+    pub commit: String,
+}
+
+pub const FINDING_STATUS: [&str; 4] = ["open", "fixed", "partly", "not"];
+
+#[derive(Debug, Clone)]
+pub struct FindingRow {
+    pub line: usize,
+    pub id: String,
+    pub item: String,
+    pub dimension: String,
+    pub severity: String,
+    pub status: String,
+    pub title: String,
+    pub refs: Vec<RefSpec>,
+    pub commit: String,
+}
+
+/// `findings.csv`: required `id,item,dimension,severity,status,title`; optional `refs` (strict, `;`-separated) and `commit`.
+pub fn parse_findings(text: &str) -> Result<Vec<FindingRow>, String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut lines = text
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty());
+    let (_, head) = lines.next().ok_or("the findings CSV is empty")?;
+    let cols: Vec<String> = crate::domain::ui::csv_fields(head)
+        .map_err(|e| format!("row 1: {e}"))?
+        .iter()
+        .map(|c| c.trim().to_string())
+        .collect();
+    for c in ["id", "item", "dimension", "severity", "status", "title"] {
+        if !cols.iter().any(|x| x == c) {
+            return Err(format!("the findings CSV needs a `{c}` column"));
+        }
+    }
+    if let Some(c) = cols.iter().find(|c| {
+        ![
+            "id",
+            "item",
+            "dimension",
+            "severity",
+            "status",
+            "title",
+            "refs",
+            "commit",
+        ]
+        .contains(&c.as_str())
+    }) {
+        return Err(format!("unknown findings column `{c}`"));
+    }
+    let idx = |n: &str| cols.iter().position(|c| c == n);
+    let mut rows: Vec<FindingRow> = vec![];
+    for (i, l) in lines {
+        let n = i + 1;
+        let f = crate::domain::ui::csv_fields(l).map_err(|e| format!("row {n}: {e}"))?;
+        if f.len() != cols.len() {
+            return Err(format!(
+                "row {n}: expected {} fields, found {}",
+                cols.len(),
+                f.len()
+            ));
+        }
+        let get = |name: &str| {
+            idx(name)
+                .map(|c| f[c].trim().to_string())
+                .unwrap_or_default()
+        };
+        let status = get("status");
+        if !FINDING_STATUS.contains(&status.as_str()) {
+            return Err(format!(
+                "row {n}: status `{status}` must be one of {}",
+                FINDING_STATUS.join(", ")
+            ));
+        }
+        let id = get("id");
+        if !token_ok(&id.to_lowercase()) {
+            return Err(format!(
+                "row {n}: finding id `{id}` must be letters, digits, `-` or `_`"
+            ));
+        }
+        if rows.iter().any(|r| r.id == id) {
+            return Err(format!("row {n}: finding `{id}` is listed twice"));
+        }
+        let (item, dimension, severity, title) =
+            (get("item"), get("dimension"), get("severity"), get("title"));
+        if item.is_empty() || dimension.is_empty() || severity.is_empty() || title.is_empty() {
+            return Err(format!(
+                "row {n}: item, dimension, severity and title must not be empty"
+            ));
+        }
+        let mut refs = vec![];
+        for t in get("refs")
+            .split(';')
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
+            refs.push(parse_ref(t).map_err(|e| format!("row {n}: {e}"))?);
+        }
+        rows.push(FindingRow {
+            line: n,
+            id,
+            item,
+            dimension,
+            severity,
+            status,
+            title,
+            refs,
+            commit: get("commit"),
+        });
+    }
+    if rows.is_empty() {
+        return Err("the findings CSV has a header and no rows".into());
+    }
+    Ok(rows)
+}
+
+/// A markdown review: front matter (`juror, model, kind, round, date, sha, supersedes`) and the first pipe table, whose header
+/// names the item column (`item` or the rubric's noun), `dimension`, `score` and optionally `evidence`, `refs`, `feature`. Returns
+/// the front matter and the table as CSV text, so one reader serves both.
+pub fn parse_markdown(text: &str) -> Result<(BTreeMap<String, String>, String), String> {
+    let mut lines = text.lines();
+    let mut fm = BTreeMap::new();
+    if lines.next().map(str::trim) == Some("---") {
+        let mut closed = false;
+        for l in lines.by_ref() {
+            if l.trim() == "---" {
+                closed = true;
+                break;
+            }
+            if let Some((k, v)) = l.split_once(':') {
+                if ![
+                    "juror",
+                    "model",
+                    "kind",
+                    "round",
+                    "date",
+                    "sha",
+                    "supersedes",
+                ]
+                .contains(&k.trim())
+                {
+                    return Err(format!("unknown front matter key `{}`", k.trim()));
+                }
+                fm.insert(k.trim().to_string(), v.trim().to_string());
+            }
+        }
+        if !closed {
+            return Err("front matter is not closed with `---`".into());
+        }
+    } else {
+        lines = text.lines();
+    }
+    let table: Vec<&str> = lines
+        .skip_while(|l| !l.trim_start().starts_with('|'))
+        .take_while(|l| l.trim_start().starts_with('|'))
+        .collect();
+    if table.len() < 3 {
+        return Err("the markdown has no score table".into());
+    }
+    let q = |c: &str| format!("\"{}\"", c.replace('"', "\"\""));
+    let mut csv = String::new();
+    for (i, l) in table.iter().enumerate() {
+        if i == 1 {
+            continue;
+        }
+        csv.push_str(&cells(l).iter().map(|c| q(c)).collect::<Vec<_>>().join(","));
+        csv.push('\n');
+    }
+    Ok((fm, csv))
 }

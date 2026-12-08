@@ -306,7 +306,7 @@ records and checks: every cited path and line is resolved at the run's commit (t
 basename; an ambiguous one is `unresolved` with its candidates) and its content hash is kept; the score itself is the juror's, so every review
 answer carries confidence `inferred` and a `juror_scores` limitation. A run is immutable; a correction is a new run that names it. Reviews never write
 a claim, location or decision, and matrix, parity and relevance never read them (a test holds claims, matrix and the CSV export byte-identical across an
-import). Targets and scales come from the rubric file; no formula is compiled in. Slice 1: `reviews rubric add|rubrics|import|runs|show|gap`
+import). Targets and scales come from the rubric file; no formula is compiled in. Slice 1: `reviews rubric add|rubrics|import|runs|show|gap`; slices 2 to 4 add `check`, the other reference kinds (`test:`, `commit:`, `ui:`, `blob:`, `screen:`, `attach:`), `findings`, `trend`, markdown import, the sidecar `.review.json`, the gap gate and `export`
 (`docs/commands.md`); the rest of the plan is `docs/dev/scored-reviews.md`; the choices are in `docs/decisions.md`.
 
 ## 15. Standards honoured (so nothing here is a private format)

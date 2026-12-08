@@ -762,5 +762,15 @@ reads a review (`tests/reviews.rs`: claims, matrix and the CSV export are byte-i
   the store's write lock.
 - **Schema budget 65 to 70 KB.** The four review tools add about 5.6 KB of advertised output schemas (the shared $defs are repeated per tool),
   which took the total over the 65 KB cap in `tests/output_schema.rs`; the cap is now 70 KB. The per-tool cap (1700 bytes) is unchanged.
-- **Left for later slices**: the sidecar `<file>.review.json`, `reviews check`, the other reference kinds (`test:`, `commit:`, `ui:`,
-  `blob:`, `screen:`, `attach:`), findings, trend, markdown import, the gate and export.
+- **Schema budget 70 to 75 KB (slices 2 to 4).** Three more review tools (about 3.3 KB); the total is about 73 KB, the per-tool cap is unchanged.
+- **Slice 2 (2026-12-08)**: bare file names in evidence prose are never references (the 9 "ambiguous" refs of the first smoke were prose); only
+  `path:line`, `alias:line`, a path with a folder, or the `refs` column become references. `reviews check` reports problems as `check_failed`
+  (pins, rubric hashes, references that no longer resolve or hash differently at the run's commit, fix commits); a cited span that differs at
+  `--against` is an `aged_cells` note, never a problem; a missing clone or commit is `clone_unavailable`. `test:` finds the name in the file
+  and never runs it; `commit:` must exist in the clone; `ui:`/`blob:` read `--ui-root`; `attach:` hashes a file beside the import and copies it
+  to `runs/<id>.attach/`; `screen:` needs a build at the run's commit. The sidecar `<file>.review.json` (`review-import/1`) fills run fields; a flag wins.
+- **Slice 3**: findings are part of the run (`--findings FILE`, one juror per run), keyed by a stable id; the trail is the same id across the
+  runs of a rubric and repo. A `fixed` finding must name a commit that is an ancestor of the run's commit. Markdown import reads front matter and
+  the first pipe table into the same CSV reader.
+- **Slice 4**: `reviews gap --gate advisory|enforce [--baseline FILE]` (CLI only) judges per cell; the baseline is a saved `reviews gap` answer and only
+  new or lower cells fail. `reviews export csv|json|md` is CLI only and round-trips through import.

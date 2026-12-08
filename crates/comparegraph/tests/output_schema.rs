@@ -209,6 +209,9 @@ fn calls() -> Vec<(&'static str, Value, usize)> {
         ("comparegraph_reviews_runs", json!({}), 0),
         ("comparegraph_reviews_show", json!({"run":"nope/nope/nope"}), 0),
         ("comparegraph_reviews_gap", json!({}), 0),
+        ("comparegraph_reviews_check", json!({}), 0),
+        ("comparegraph_reviews_findings", json!({}), 0),
+        ("comparegraph_reviews_trend", json!({}), 0),
         ("comparegraph_ui_limits", json!({}), 0),
         ("comparegraph_ui_products", json!({}), 0),
         ("comparegraph_ui_screens", json!({"product":"cluttered"}), 0),
@@ -334,7 +337,7 @@ fn the_advertised_schemas_are_compact_and_share_their_definitions() {
         assert!(s.len() <= 1700, "{} output schema is {} bytes", t["name"], s.len());
         assert!(t["outputSchema"]["$defs"].is_object());
     }
-    assert!(total <= 70_000, "all output schemas together are {total} bytes");
+    assert!(total <= 75_000, "all output schemas together are {total} bytes");
 }
 
 #[test]
@@ -355,6 +358,9 @@ fn recorded_reviews_answer_inside_their_advertised_schemas() {
         ("comparegraph_reviews_show", json!({"run": run})),
         ("comparegraph_reviews_gap", json!({})),
         ("comparegraph_reviews_gap", json!({"run": run, "item": "checkout", "limit": 1})),
+        ("comparegraph_reviews_check", json!({})),
+        ("comparegraph_reviews_findings", json!({})),
+        ("comparegraph_reviews_trend", json!({"item": "checkout"})),
     ] {
         let r = m.call(name, args);
         let env = envelope(&r);

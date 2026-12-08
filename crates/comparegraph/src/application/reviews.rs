@@ -21,7 +21,7 @@ const UNRESOLVED_SHOWN: usize = 50;
 
 pub const JUROR_NOTE: &str = "scores are a juror's judgement recorded as given (author = juror, never the engine); only the evidence references are checked, and only that the cited path and lines exist at the run's commit";
 
-fn juror_limit() -> Value {
+pub(crate) fn juror_limit() -> Value {
     json!({"code": "juror_scores", "detail": JUROR_NOTE})
 }
 
@@ -32,10 +32,10 @@ pub fn folder(root: &Path, reviews_root: Option<&Path>) -> PathBuf {
         .unwrap_or_else(|| root.join("reviews"))
 }
 
-fn bad(msg: impl Into<String>) -> AppError {
+pub(crate) fn bad(msg: impl Into<String>) -> AppError {
     AppError::InvalidArguments(msg.into())
 }
-fn read_capped(p: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read_capped(p: &Path) -> Result<Vec<u8>> {
     let len = std::fs::metadata(p)
         .map_err(|e| AppError::Io(p.to_path_buf(), e))?
         .len();
@@ -47,20 +47,20 @@ fn read_capped(p: &Path) -> Result<Vec<u8>> {
     }
     std::fs::read(p).map_err(|e| AppError::Io(p.to_path_buf(), e))
 }
-fn text_of(bytes: &[u8], p: &Path) -> Result<String> {
+pub(crate) fn text_of(bytes: &[u8], p: &Path) -> Result<String> {
     String::from_utf8(bytes.to_vec()).map_err(|_| bad(format!("{} is not UTF-8 text", p.display())))
 }
-fn lf(s: &str) -> String {
+pub(crate) fn lf(s: &str) -> String {
     s.replace("\r\n", "\n")
 }
-fn limit_of(limit: Option<usize>) -> Result<usize> {
+pub(crate) fn limit_of(limit: Option<usize>) -> Result<usize> {
     match limit {
         None => Ok(DEFAULT_LIMIT),
         Some(n) if (1..=MAX_LIMIT).contains(&n) => Ok(n),
         Some(_) => Err(bad(format!("--limit must be 1..={MAX_LIMIT}"))),
     }
 }
-fn num(v: f64) -> Value {
+pub(crate) fn num(v: f64) -> Value {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         json!(v as i64)
     } else {
@@ -92,7 +92,7 @@ fn rubric_names(dir: &Path) -> Vec<String> {
 }
 
 /// The rubric `name` with its file bytes' sha256.
-fn load_rubric(dir: &Path, name: &str) -> Result<(Rubric, String)> {
+pub(crate) fn load_rubric(dir: &Path, name: &str) -> Result<(Rubric, String)> {
     if !rv::token_ok(name) {
         return Err(bad(format!(
             "rubric name `{name}` must be lowercase [a-z0-9_-]"
@@ -191,15 +191,15 @@ pub fn rubrics(root: &Path, reviews_root: Option<&Path>) -> Result<Value> {
 
 // ---------------------------------------------------------------- git at the run's commit
 
-struct Tree {
-    clone: PathBuf,
-    sha: String,
-    blobs: BTreeMap<String, (String, String)>,
+pub(crate) struct Tree {
+    pub(crate) clone: PathBuf,
+    pub(crate) sha: String,
+    pub(crate) blobs: BTreeMap<String, (String, String)>,
     by_base: BTreeMap<String, Vec<String>>,
     cache: HashMap<String, Option<String>>,
 }
 impl Tree {
-    fn open(clone: &Path, sha: &str) -> Result<Tree> {
+    pub(crate) fn open(clone: &Path, sha: &str) -> Result<Tree> {
         let idx = super::gitref::tree_index(clone, sha)?;
         let mut by_base: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for p in idx.blobs.keys() {
@@ -220,7 +220,7 @@ impl Tree {
         self.blobs.contains_key(p)
     }
     /// The file as text at the commit (lossy for non-UTF-8 bytes); read once.
-    fn text(&mut self, p: &str) -> Option<String> {
+    pub(crate) fn text(&mut self, p: &str) -> Option<String> {
         if let Some(c) = self.cache.get(p) {
             return c.clone();
         }
@@ -238,7 +238,7 @@ impl Tree {
     }
 }
 
-fn norm_rel(p: &str) -> Result<String> {
+pub(crate) fn norm_rel(p: &str) -> Result<String> {
     let t = p.trim().trim_start_matches("./").trim_end_matches('/');
     if t.is_empty()
         || t.contains('\\')
@@ -341,6 +341,338 @@ fn resolve_ref(
     }
 }
 
+pub(crate) struct Extra<'a> {
+    pub ui_root: Option<PathBuf>,
+    pub attach_dir: Option<PathBuf>,
+    pub store: Option<&'a Store>,
+    pub repo: Option<crate::domain::RepoId>,
+}
+
+fn ok_ref(spec: &RefSpec, by: &str) -> RefRes {
+    RefRes {
+        text: spec.text(),
+        state: "resolved".into(),
+        resolved_by: Some(by.into()),
+        path: None,
+        line_start: None,
+        line_end: None,
+        blob: None,
+        span_sha256: None,
+        reason: None,
+        candidates: vec![],
+    }
+}
+
+/// Resolve a reference of any kind at the run's commit. `test:` finds the name in the file (never runs it), `commit:` an object in the
+/// clone, `ui:` and `blob:` files under the ui root, `attach:` a file beside the run (its sha256 kept), `screen:` a screen node of a build at that commit.
+pub(crate) fn resolve_any(
+    spec: &RefSpec,
+    t: &mut Tree,
+    bases: &[String],
+    aliases: &BTreeMap<String, String>,
+    x: &Extra,
+) -> RefRes {
+    let mut r = ok_ref(spec, "exact");
+    match spec.kind.as_str() {
+        "path" => return resolve_ref(spec, t, bases, aliases),
+        "test" => {
+            let (p, n) = spec.name.split_once("::").unwrap_or((&spec.name, ""));
+            let ps = RefSpec {
+                kind: "path".into(),
+                name: p.into(),
+                lines: None,
+            };
+            let mut r = resolve_ref(&ps, t, bases, aliases);
+            r.text = spec.text();
+            if r.is_resolved()
+                && !r
+                    .path
+                    .clone()
+                    .and_then(|f| t.text(&f))
+                    .is_some_and(|s| s.contains(n))
+            {
+                r.state = "unresolved".into();
+                r.resolved_by = None;
+                r.reason = Some("name_not_in_file".into());
+            }
+            return r;
+        }
+        "commit" => {
+            let full = super::git(
+                &t.clone,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("{}^{{commit}}", spec.name),
+                ],
+            );
+            match full {
+                Some(f) => r.blob = Some(f),
+                None => return unresolved(spec, "no_such_commit", vec![]),
+            }
+        }
+        "ui" | "blob" => {
+            let Some(root) = &x.ui_root else {
+                return unresolved(spec, "no_ui_root", vec![]);
+            };
+            let rel = if spec.kind == "ui" {
+                format!("ui/{}.json", spec.name)
+            } else {
+                format!("ui/blobs/{}.png", spec.name)
+            };
+            match std::fs::read(root.join(&rel)) {
+                Ok(b) => {
+                    r.path = Some(rel);
+                    r.span_sha256 = Some(sha256_hex(&b));
+                }
+                Err(_) => return unresolved(spec, "no_such_file", vec![]),
+            }
+        }
+        "attach" => {
+            let Some(dir) = &x.attach_dir else {
+                return unresolved(spec, "no_attach_dir", vec![]);
+            };
+            match std::fs::read(dir.join(&spec.name)) {
+                Ok(b) => {
+                    r.path = Some(spec.name.clone());
+                    r.span_sha256 = Some(sha256_hex(&b));
+                }
+                Err(_) => return unresolved(spec, "no_such_file", vec![]),
+            }
+        }
+        "screen" => {
+            let (Some(store), Some(repo)) = (x.store, x.repo) else {
+                return unresolved(spec, "no_build", vec![]);
+            };
+            let runs = store.done_runs_at_commit(repo, &t.sha).unwrap_or_default();
+            if runs.is_empty() {
+                return unresolved(spec, "no_build_at_commit", vec![]);
+            }
+            let hit = runs.iter().filter_map(|u| u.id).find_map(|id| {
+                store
+                    .nodes_of_run(id)
+                    .ok()?
+                    .into_iter()
+                    .find(|n| n.qualified_name == format!("screen:{}", spec.name))
+            });
+            match hit {
+                Some(n) => {
+                    r.path = Some(n.path);
+                    r.line_start = Some(n.line_start as usize);
+                    r.line_end = Some(n.line_end as usize);
+                }
+                None => return unresolved(spec, "no_such_screen", vec![]),
+            }
+        }
+        _ => return unresolved(spec, "unknown_kind", vec![]),
+    }
+    r
+}
+
+fn attach_files(
+    cells: &[Cell],
+    findings: &[rv::Finding],
+    dir: Option<&Path>,
+) -> Vec<(PathBuf, String)> {
+    let Some(dir) = dir else { return vec![] };
+    let mut v: Vec<(PathBuf, String)> = cells
+        .iter()
+        .flat_map(|c| c.refs.iter())
+        .chain(findings.iter().flat_map(|f| f.refs.iter()))
+        .filter(|r| r.is_resolved() && r.text.starts_with("attach:"))
+        .map(|r| {
+            (
+                dir.join(&r.text["attach:".len()..]),
+                r.text["attach:".len()..].to_string(),
+            )
+        })
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_findings(
+    r: &Rubric,
+    rows: &[rv::FindingRow],
+    cells: &[Cell],
+    jurors: usize,
+    t: &mut Tree,
+    bases: &[String],
+    aliases: &BTreeMap<String, String>,
+    x: &Extra,
+) -> Result<Vec<rv::Finding>> {
+    if !rows.is_empty() && jurors > 1 {
+        return Err(bad(
+            "--findings goes with one juror's run; split the scores by juror first",
+        ));
+    }
+    let mut out = vec![];
+    for f in rows {
+        if r.dimension(&f.dimension).is_none() {
+            return Err(bad(format!(
+                "findings row {}: unknown dimension `{}`",
+                f.line, f.dimension
+            )));
+        }
+        if !cells.iter().any(|c| c.item == f.item) {
+            return Err(bad(format!(
+                "findings row {}: no item `{}` in this run",
+                f.line, f.item
+            )));
+        }
+        let refs = f
+            .refs
+            .iter()
+            .map(|s| resolve_any(s, t, bases, aliases, x))
+            .collect();
+        out.push(rv::Finding {
+            id: f.id.clone(),
+            item: f.item.clone(),
+            dimension: f.dimension.clone(),
+            severity: f.severity.clone(),
+            status: f.status.clone(),
+            title: f.title.clone(),
+            refs,
+            commit: f.commit.clone(),
+        });
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(out)
+}
+
+/// The sidecar `<file>.review.json` (`review-import/1`): run fields kept beside the scores file; a flag beats it.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sidecar {
+    schema: String,
+    juror: Option<String>,
+    model: Option<String>,
+    kind: Option<String>,
+    round: Option<u32>,
+    date: Option<String>,
+    sha: Option<String>,
+    evidence_base: Option<Vec<String>>,
+    aliases: Option<BTreeMap<String, String>>,
+    supersedes: Option<String>,
+}
+fn read_sidecar(file: &Path) -> Result<Option<Sidecar>> {
+    let mut p = file.as_os_str().to_owned();
+    p.push(".review.json");
+    let p = PathBuf::from(p);
+    if !p.is_file() {
+        return Ok(None);
+    }
+    let b = read_capped(&p)?;
+    let s: Sidecar =
+        serde_json::from_slice(&b).map_err(|e| bad(format!("{}: {e}", p.display())))?;
+    if s.schema != "review-import/1" {
+        return Err(bad(format!(
+            "{} must have \"schema\": \"review-import/1\"",
+            p.display()
+        )));
+    }
+    Ok(Some(s))
+}
+
+/// The effective run fields: a flag, else the sidecar, else the markdown front matter, else the default.
+struct Eff {
+    juror: String,
+    model: String,
+    kind: String,
+    round: u32,
+    date: String,
+    sha: Option<String>,
+    bases: Vec<String>,
+    aliases: BTreeMap<String, String>,
+    supersedes: Option<String>,
+}
+impl Eff {
+    fn merge(
+        o: &ImportOpts,
+        fm: &BTreeMap<String, String>,
+        s: Option<&Sidecar>,
+        r: &Rubric,
+    ) -> Result<Eff> {
+        let pick = |flag: Option<&str>, side: Option<&String>, key: &str| -> Option<String> {
+            flag.map(String::from)
+                .or_else(|| side.cloned())
+                .or_else(|| fm.get(key).cloned())
+                .filter(|v| !v.is_empty())
+        };
+        let round = match o.round {
+            Some(n) => n,
+            None => match s.and_then(|s| s.round) {
+                Some(n) => n,
+                None => fm
+                    .get("round")
+                    .map(|v| {
+                        v.parse::<u32>()
+                            .map_err(|_| bad(format!("front matter round `{v}` is not a number")))
+                    })
+                    .transpose()?
+                    .unwrap_or(1),
+            },
+        };
+        if round == 0 {
+            return Err(bad("--round must be 1 or more"));
+        }
+        let kind =
+            pick(o.kind, s.and_then(|s| s.kind.as_ref()), "kind").unwrap_or_else(|| r.kind.clone());
+        if !rv::KINDS.contains(&kind.as_str()) {
+            return Err(bad(format!(
+                "--kind must be one of {}",
+                rv::KINDS.join(", ")
+            )));
+        }
+        let date = pick(o.date, s.and_then(|s| s.date.as_ref()), "date")
+            .unwrap_or_else(|| now_iso()[..10].to_string());
+        if !rv::date_ok(&date) {
+            return Err(bad(format!("--date `{date}` must be YYYY-MM-DD")));
+        }
+        let mut alias_raw: BTreeMap<String, String> =
+            s.and_then(|s| s.aliases.clone()).unwrap_or_default();
+        for a in o.aliases {
+            let (k, v) = a
+                .split_once('=')
+                .ok_or_else(|| bad(format!("--alias `{a}` must be NAME=repo/relative/path")))?;
+            alias_raw.insert(k.trim().to_string(), v.to_string());
+        }
+        let mut aliases = BTreeMap::new();
+        for (k, v) in alias_raw {
+            if k.is_empty() || k.contains(char::is_whitespace) {
+                return Err(bad(format!("alias name `{k}` must be one word")));
+            }
+            aliases.insert(k, norm_rel(&v)?);
+        }
+        let bases_raw: Vec<String> = if o.evidence_base.is_empty() {
+            s.and_then(|s| s.evidence_base.clone()).unwrap_or_default()
+        } else {
+            o.evidence_base.to_vec()
+        };
+        Ok(Eff {
+            juror: pick(o.juror, s.and_then(|s| s.juror.as_ref()), "juror").unwrap_or_default(),
+            model: pick(o.model, s.and_then(|s| s.model.as_ref()), "model").unwrap_or_default(),
+            kind,
+            round,
+            date,
+            sha: pick(o.sha, s.and_then(|s| s.sha.as_ref()), "sha"),
+            bases: bases_raw
+                .iter()
+                .map(|b| norm_rel(b))
+                .collect::<Result<_>>()?,
+            aliases,
+            supersedes: pick(
+                o.supersedes,
+                s.and_then(|s| s.supersedes.as_ref()),
+                "supersedes",
+            ),
+        })
+    }
+}
+
 // ---------------------------------------------------------------- import
 
 pub struct ImportOpts<'a> {
@@ -352,15 +684,17 @@ pub struct ImportOpts<'a> {
     pub juror: Option<&'a str>,
     pub model: Option<&'a str>,
     pub kind: Option<&'a str>,
-    pub round: u32,
+    pub round: Option<u32>,
     pub date: Option<&'a str>,
     pub evidence_base: &'a [String],
     pub aliases: &'a [String],
     pub supersedes: Option<&'a str>,
+    pub findings: Option<&'a Path>,
+    pub ui_root: Option<&'a Path>,
     pub dry_run: bool,
 }
 
-fn run_path(dir: &Path, id: &str) -> PathBuf {
+pub(crate) fn run_path(dir: &Path, id: &str) -> PathBuf {
     dir.join("runs").join(format!("{id}.json"))
 }
 
@@ -386,6 +720,7 @@ fn build_cells(
     t: &mut Tree,
     bases: &[String],
     aliases: &BTreeMap<String, String>,
+    x: &Extra,
 ) -> Result<Vec<Cell>> {
     let known: BTreeSet<String> = aliases.keys().cloned().collect();
     let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
@@ -442,7 +777,7 @@ fn build_cells(
         }
         let refs: Vec<RefRes> = specs
             .iter()
-            .map(|s| resolve_ref(s, t, bases, aliases))
+            .map(|s| resolve_any(s, t, bases, aliases, x))
             .collect();
         cells.push(Cell {
             item: row.item.clone(),
@@ -477,7 +812,7 @@ fn build_cells(
     Ok(cells)
 }
 
-fn refs_json(c: &rv::Counts) -> Value {
+pub(crate) fn refs_json(c: &rv::Counts) -> Value {
     json!({ "total": c.refs_total, "resolved": c.refs_resolved, "unresolved": c.refs_unresolved, "ambiguous": c.refs_ambiguous })
 }
 
@@ -490,6 +825,7 @@ fn repo_safe(name: &str) -> bool {
 }
 
 struct Planned {
+    attach: Vec<(PathBuf, String)>,
     run: Run,
     bytes: Vec<u8>,
     path: PathBuf,
@@ -504,26 +840,22 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
     if o.by.trim().is_empty() {
         return Err(bad("--by is required and must not be empty"));
     }
-    if o.round == 0 {
-        return Err(bad("--round must be 1 or more"));
-    }
     let dir = folder(root, reviews_root);
     let (rubric, rubric_sha) = load_rubric(&dir, o.rubric)?;
-    let kind = o.kind.unwrap_or(&rubric.kind).to_string();
-    if !rv::KINDS.contains(&kind.as_str()) {
-        return Err(bad(format!(
-            "--kind must be one of {}",
-            rv::KINDS.join(", ")
-        )));
-    }
-    let date = match o.date {
-        Some(d) if rv::date_ok(d) => d.to_string(),
-        Some(d) => return Err(bad(format!("--date `{d}` must be YYYY-MM-DD"))),
-        None => now_iso()[..10].to_string(),
-    };
     let bytes = read_capped(o.file)?;
     let text = text_of(&bytes, o.file)?;
-    let rows = rv::parse_csv(&text, &rubric.item)
+    let is_md = o
+        .file
+        .extension()
+        .is_some_and(|e| e == "md" || e == "markdown");
+    let (fm, csv_text) = if is_md {
+        rv::parse_markdown(&text).map_err(|e| bad(format!("{}: {e}", o.file.display())))?
+    } else {
+        (BTreeMap::new(), text.clone())
+    };
+    let side = read_sidecar(o.file)?;
+    let eff = Eff::merge(o, &fm, side.as_ref(), &rubric)?;
+    let rows = rv::parse_csv(&csv_text, &rubric.item)
         .map_err(|e| bad(format!("{}: {e}", o.file.display())))?;
     let source = Source {
         file: o
@@ -533,26 +865,12 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
             .unwrap_or_default(),
         sha256: sha256_hex(&bytes),
     };
-    let bases: Vec<String> = o
-        .evidence_base
-        .iter()
-        .map(|b| norm_rel(b))
-        .collect::<Result<_>>()?;
-    let mut aliases: BTreeMap<String, String> = BTreeMap::new();
-    for a in o.aliases {
-        let (k, v) = a
-            .split_once('=')
-            .ok_or_else(|| bad(format!("--alias `{a}` must be NAME=repo/relative/path")))?;
-        let k = k.trim();
-        if k.is_empty()
-            || k.contains(char::is_whitespace)
-            || aliases.insert(k.to_string(), norm_rel(v)?).is_some()
-        {
-            return Err(bad(format!(
-                "--alias `{a}`: the name must be one word and given once"
-            )));
-        }
-    }
+    let (kind, date, bases, aliases) = (
+        eff.kind.clone(),
+        eff.date.clone(),
+        eff.bases.clone(),
+        eff.aliases.clone(),
+    );
     if !repo_safe(o.repo) {
         return Err(bad(format!("repo name `{}` is not path-safe", o.repo)));
     }
@@ -563,11 +881,19 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
         .ok_or_else(|| AppError::NotFound(format!("no repo named {}", o.repo)))?;
     super::archive::refuse_if_archived(&store, o.repo)?;
     let clone = Path::new(&repo.path);
+    let frows = match o.findings {
+        Some(f) => {
+            let b = read_capped(f)?;
+            rv::parse_findings(&text_of(&b, f)?)
+                .map_err(|e| bad(format!("{}: {e}", f.display())))?
+        }
+        None => vec![],
+    };
     // one run per distinct juror
     let mut groups: BTreeMap<String, Vec<&CsvRow>> = BTreeMap::new();
     for row in &rows {
         let j = if row.juror.is_empty() {
-            o.juror.unwrap_or("").to_string()
+            eff.juror.clone()
         } else {
             row.juror.clone()
         };
@@ -587,8 +913,8 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
             .map(|r| r.sha.clone())
             .filter(|s| !s.is_empty())
             .collect();
-        if let Some(s) = o.sha {
-            raw.insert(s.to_string());
+        if let Some(s) = &eff.sha {
+            raw.insert(s.clone());
         }
         let mut full: BTreeSet<String> = BTreeSet::new();
         for s in &raw {
@@ -609,13 +935,30 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
             }
         };
         let mut tree = Tree::open(clone, &sha)?;
-        let cells = build_cells(&rubric, grows, &mut tree, &bases, &aliases)?;
+        let x = Extra {
+            ui_root: o.ui_root.map(Path::to_path_buf),
+            attach_dir: o.file.parent().map(Path::to_path_buf),
+            store: Some(&store),
+            repo: repo.id,
+        };
+        let cells = build_cells(&rubric, grows, &mut tree, &bases, &aliases, &x)?;
+        let findings = build_findings(
+            &rubric,
+            &frows,
+            &cells,
+            groups.len(),
+            &mut tree,
+            &bases,
+            &aliases,
+            &x,
+        )?;
+        let attach = attach_files(&cells, &findings, x.attach_dir.as_deref());
         let id = format!(
             "{}/{}/{}-r{}-{}",
             rubric.name,
             o.repo,
             date,
-            o.round,
+            eff.round,
             rv::slug(juror)
         );
         if rv::slug(juror).is_empty() {
@@ -623,7 +966,7 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
                 "juror `{juror}` has no letters or digits to name the run by"
             )));
         }
-        if let Some(s) = o.supersedes {
+        if let Some(s) = eff.supersedes.as_deref() {
             let p = run_path(&dir, s);
             if s == id || !p.is_file() || !s.starts_with(&format!("{}/{}/", rubric.name, o.repo)) {
                 return Err(bad(format!(
@@ -643,14 +986,15 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
             sha,
             date: date.clone(),
             juror: juror.clone(),
-            model: o.model.unwrap_or("").to_string(),
+            model: eff.model.clone(),
             kind: kind.clone(),
-            round: o.round,
-            supersedes: o.supersedes.map(String::from),
+            round: eff.round,
+            supersedes: eff.supersedes.clone(),
             source: source.clone(),
             evidence_base: bases.clone(),
             aliases: aliases.clone(),
             cells,
+            findings,
         };
         let out = format!("{}\n", serde_json::to_string_pretty(&run).unwrap()).into_bytes();
         let path = run_path(&dir, &id);
@@ -660,7 +1004,7 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
                 return Err(AppError::structured(
                     "invalid_arguments",
                     format!("run {id} already exists with different content; a recorded run is never rewritten"),
-                    Some(format!("a correction is a new run: import again with --round {} --supersedes {id}", o.round + 1)),
+                    Some(format!("a correction is a new run: import again with --round {} --supersedes {id}", eff.round + 1)),
                     Some(json!({ "run": id })),
                 ));
             }
@@ -669,6 +1013,7 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
             false
         };
         planned.push(Planned {
+            attach,
             run,
             bytes: out,
             path,
@@ -688,6 +1033,10 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
             }
             for p in planned.iter().filter(|p| !p.existing) {
                 super::archive::write_verified(&p.path, &p.bytes)?;
+                for (src, name) in &p.attach {
+                    let to = dir.join("runs").join(format!("{}.attach", p.run.id)).join(name);
+                    super::archive::write_verified(&to, &std::fs::read(src).map_err(|e| AppError::Io(src.clone(), e))?)?;
+                }
                 s.meta_set(&format!("review:{}", p.run.id), &p.sha256)?;
                 let c = rv::counts(&p.run, Some(&rubric));
                 governance::append(
@@ -729,7 +1078,7 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
     }))
 }
 
-fn resolve_commit(clone: &Path, s: &str) -> Result<String> {
+pub(crate) fn resolve_commit(clone: &Path, s: &str) -> Result<String> {
     super::gitref::resolve(clone, s).map_err(|_| {
         AppError::structured(
             "clone_unavailable",
@@ -745,9 +1094,9 @@ fn resolve_commit(clone: &Path, s: &str) -> Result<String> {
 
 // ---------------------------------------------------------------- reading runs
 
-struct Loaded {
-    run: Run,
-    sha256: String,
+pub(crate) struct Loaded {
+    pub(crate) run: Run,
+    pub(crate) sha256: String,
 }
 
 fn load_run_file(p: &Path) -> Result<Loaded> {
@@ -768,7 +1117,11 @@ fn load_run_file(p: &Path) -> Result<Loaded> {
     })
 }
 
-fn list_runs(dir: &Path, rubric: Option<&str>, repo: Option<&str>) -> (Vec<Loaded>, Vec<Value>) {
+pub(crate) fn list_runs(
+    dir: &Path,
+    rubric: Option<&str>,
+    repo: Option<&str>,
+) -> (Vec<Loaded>, Vec<Value>) {
     let (mut out, mut problems) = (vec![], vec![]);
     let sub = |p: &Path| -> Vec<PathBuf> {
         let mut v: Vec<PathBuf> = std::fs::read_dir(p)
@@ -800,7 +1153,7 @@ fn list_runs(dir: &Path, rubric: Option<&str>, repo: Option<&str>) -> (Vec<Loade
     (out, problems)
 }
 
-fn load_by_id(dir: &Path, id: &str) -> Result<Loaded> {
+pub(crate) fn load_by_id(dir: &Path, id: &str) -> Result<Loaded> {
     let parts: Vec<&str> = id.split('/').collect();
     let p = run_path(dir, id);
     if parts.len() != 3 || parts.iter().any(|x| x.is_empty() || *x == "..") || !p.is_file() {
@@ -817,7 +1170,7 @@ fn load_by_id(dir: &Path, id: &str) -> Result<Loaded> {
 }
 
 /// The rubric a run was scored against, when the file there still has the sha256 the run pinned.
-fn rubric_for(
+pub(crate) fn rubric_for(
     dir: &Path,
     run: &Run,
     cache: &mut HashMap<String, Option<Rubric>>,
@@ -839,12 +1192,12 @@ fn rubric_for(
         .clone()
 }
 
-fn header(run: &Run) -> Value {
+pub(crate) fn header(run: &Run) -> Value {
     json!({ "id": run.id, "rubric": run.rubric, "repo": run.repo, "sha": run.sha, "date": run.date, "juror": run.juror, "model": run.model, "kind": run.kind,
             "round": run.round, "supersedes": run.supersedes, "source": run.source, "evidence_base": run.evidence_base, "aliases": run.aliases })
 }
 
-fn truncated(lims: &mut Vec<Value>, what: &str, n: usize, cap: usize) {
+pub(crate) fn truncated(lims: &mut Vec<Value>, what: &str, n: usize, cap: usize) {
     if n > cap {
         lims.push(json!({ "code": "truncated", "detail": format!("{what}: {n} rows, the first {cap} listed; raise --limit, up to {MAX_LIMIT}") }));
     }
@@ -912,6 +1265,7 @@ pub fn show(root: &Path, reviews_root: Option<&Path>, id: &str) -> Result<Value>
 
 /// `reviews gap [--rubric R] [--run ID] [--item I]`: the scored cells below target, largest gap first, with the evidence each cites.
 /// With no `--run`, every run not superseded by another counts. Targets come from the rubric; nothing is computed beyond target minus score.
+#[allow(clippy::too_many_arguments)]
 pub fn gap(
     root: &Path,
     reviews_root: Option<&Path>,
@@ -919,7 +1273,15 @@ pub fn gap(
     run: Option<&str>,
     item: Option<&str>,
     limit: Option<usize>,
+    gate: Option<&str>,
+    baseline: Option<&Path>,
 ) -> Result<Value> {
+    if !matches!(gate, None | Some("advisory") | Some("enforce")) {
+        return Err(bad("--gate must be advisory or enforce"));
+    }
+    if baseline.is_some() && gate.is_none() {
+        return Err(bad("--baseline goes with --gate"));
+    }
     let (cap, dir) = (limit_of(limit)?, folder(root, reviews_root));
     let (loaded, problems) = match run {
         Some(id) => (vec![load_by_id(&dir, id)?], vec![]),
@@ -941,6 +1303,7 @@ pub fn gap(
     let (mut rows, mut by_item, mut missing, mut total) =
         (vec![], vec![], vec![], rv::Counts::default());
     let mut run_ids = vec![];
+    let mut met_uncited = 0usize;
     for l in &loaded {
         if rubric.is_some_and(|r| l.run.rubric.name != r) {
             continue;
@@ -951,6 +1314,17 @@ pub fn gap(
         run_ids.push(l.run.id.clone());
         total.add(&rv::counts(&l.run, Some(&rub)));
         rows.extend(rv::gap_rows(&rub, &l.run, item));
+        met_uncited += l
+            .run
+            .cells
+            .iter()
+            .filter(|c| {
+                c.status == "scored"
+                    && item.is_none_or(|x| x == c.item)
+                    && c.score.is_some_and(|s| s >= rub.target_of(&c.dimension))
+                    && c.evidence != "cited"
+            })
+            .count();
         let items: BTreeSet<&str> = l
             .run
             .cells
@@ -987,8 +1361,13 @@ pub fn gap(
         .iter()
         .take(cap)
         .map(|g| {
-            json!({ "run": g.run, "item": g.item, "dimension": g.dimension, "score": num(g.score), "target": num(g.target), "gap": num_mean(g.gap), "evidence": g.cell.evidence,
-                    "refs": g.cell.refs, "note": g.cell.note })
+            let open: Vec<&rv::Finding> = loaded.iter().filter(|l| l.run.id == g.run).flat_map(|l| l.run.findings.iter()).filter(|f| f.item == g.item && f.dimension == g.dimension && f.status != "fixed").collect();
+            let mut v = json!({ "run": g.run, "item": g.item, "dimension": g.dimension, "score": num(g.score), "target": num(g.target), "gap": num_mean(g.gap), "evidence": g.cell.evidence,
+                    "refs": g.cell.refs, "note": g.cell.note });
+            if !open.is_empty() {
+                v["findings"] = json!(open);
+            }
+            v
         })
         .collect();
     truncated(&mut lims, "below-target cells", n, cap);
@@ -996,13 +1375,40 @@ pub fn gap(
     if run_ids.is_empty() {
         lims.push(json!({ "code": "no_runs", "detail": "no review run matched; `reviews import` records one" }));
     }
-    Ok(json!({
+    let gate_v = match gate {
+        Some(mode) => Some(super::reviews_more::gate(
+            mode,
+            baseline,
+            &rows,
+            met_uncited,
+        )?),
+        None => None,
+    };
+    let mut out = json!({
         "runs": run_ids,
         "summary": { "runs": run_ids_len(&loaded, rubric), "cells": total.cells, "scored": total.scored, "na": total.na, "missing": total.missing,
                      "below_target": total.below_target, "met": total.met, "incomplete": total.missing > 0, "refs": refs_json(&total) },
         "items": items, "by_item": by_item, "missing": missing, "problems": problems,
         "page": { "next": null, "total": n }, "limitation_items": lims,
-    }))
+    });
+    if let Some(g) = gate_v {
+        let fail = g["would_fail"] == true && g["mode"] == "enforce";
+        out["gate"] = g;
+        if fail {
+            return Err(AppError::structured(
+                "check_failed",
+                format!(
+                    "the review gate failed: {}",
+                    out["gate"]["reason"].as_str().unwrap_or("")
+                ),
+                Some(
+                    "`reviews gap` lists the cells; --gate advisory reports without failing".into(),
+                ),
+                Some(out),
+            ));
+        }
+    }
+    Ok(out)
 }
 
 fn run_ids_len(l: &[Loaded], rubric: Option<&str>) -> usize {
@@ -1012,7 +1418,7 @@ fn run_ids_len(l: &[Loaded], rubric: Option<&str>) -> usize {
 }
 
 /// A mean or gap: whole numbers print as integers, others with up to 4 decimals (no float noise in goldens).
-fn num_mean(v: f64) -> Value {
+pub(crate) fn num_mean(v: f64) -> Value {
     let r = (v * 10_000.0).round() / 10_000.0;
     num(r)
 }

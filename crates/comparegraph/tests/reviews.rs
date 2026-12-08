@@ -121,6 +121,20 @@ fn references_in_prose_are_found_and_the_rest_is_left_in_the_note() {
 }
 
 #[test]
+fn a_bare_file_name_in_prose_stays_in_the_note() {
+    let known: BTreeSet<String> = ["baseline".to_string()].into();
+    let none = rv::extract_refs("fine in jobs.rs and decision.json, see Cargo.toml", &known);
+    assert!(none.is_empty(), "{none:?}");
+    let some = rv::extract_refs("jobs.rs:3 and src/a/b.rs and baseline:9", &known);
+    let t: Vec<String> = some.iter().map(|x| x.text()).collect();
+    assert_eq!(t, ["jobs.rs:3", "src/a/b.rs", "baseline:9"]);
+    // the strict forms and the other kinds parse
+    for ok in ["test:src/a.rs::it_works", "commit:abc1234", "ui:shop/cart/empty/mobile-guest", "screen:react:Cart", "attach:shot.png"] {
+        assert_eq!(rv::parse_ref(ok).unwrap().text(), ok);
+    }
+}
+
+#[test]
 fn strict_references_refuse_what_they_cannot_read() {
     assert_eq!(rv::parse_ref("a/b.rs:3-5").unwrap().lines, Some((3, 5)));
     assert_eq!(rv::parse_ref("a/b.rs").unwrap().lines, None);
@@ -130,7 +144,10 @@ fn strict_references_refuse_what_they_cannot_read() {
         "/etc/passwd",
         "../x.rs",
         "a b.rs",
-        "test:x::y",
+        "test:x",
+        "commit:zz",
+        "blob:abc",
+        "ui:a/b",
         "C:\\x.rs",
         "",
     ] {
@@ -292,7 +309,7 @@ fn import_records_one_run_with_its_pin_and_log_line_and_the_numbers_hold() {
         (8.into(), 5.into(), 2.into(), 1.into())
     );
     assert_eq!(run_v["incomplete"], true);
-    // the references: 6 resolved, 1 unresolved (a line past the end), 1 ambiguous (util.py is in two folders)
+    // the references: 5 resolved, 1 unresolved (a line past the end), 1 ambiguous (util.py is in two folders)
     let r = &v["data"]["refs"];
     assert_eq!(
         (
@@ -301,7 +318,7 @@ fn import_records_one_run_with_its_pin_and_log_line_and_the_numbers_hold() {
             r["unresolved"].clone(),
             r["ambiguous"].clone()
         ),
-        (8.into(), 6.into(), 1.into(), 1.into()),
+        (7.into(), 5.into(), 1.into(), 1.into()),
         "{r}"
     );
     // files, pin and log
@@ -493,7 +510,7 @@ fn gap_lists_the_cells_below_target_largest_first_with_counts() {
     );
     assert_eq!(
         s["refs"],
-        serde_json::json!({"total": 8, "resolved": 6, "unresolved": 1, "ambiguous": 1})
+        serde_json::json!({"total": 7, "resolved": 5, "unresolved": 1, "ambiguous": 1})
     );
     assert_eq!(
         v["data"]["missing"],
@@ -550,7 +567,7 @@ fn runs_and_show_have_goldens() {
     assert_eq!(s["data"]["pin"], "match");
     assert_eq!(
         s["data"]["summary"]["evidence"],
-        serde_json::json!({"cited": 4, "uncited": 3, "unresolved": 1})
+        serde_json::json!({"cited": 3, "uncited": 4, "unresolved": 1})
     );
     // a run that is not there names the ones that are
     let e = err(
@@ -853,7 +870,7 @@ fn a_dry_run_resolves_everything_and_writes_nothing() {
     assert_eq!(v["ok"], true, "{v}");
     assert_eq!(v["data"]["dry_run"], true);
     assert_eq!(v["data"]["runs"][0]["status"], "new");
-    assert_eq!(v["data"]["refs"]["resolved"], 6);
+    assert_eq!(v["data"]["refs"]["resolved"], 5);
     assert_eq!(
         v["data"]["runs"][0]["unresolved"].as_array().unwrap().len(),
         2

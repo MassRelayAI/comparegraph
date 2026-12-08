@@ -200,6 +200,9 @@ fn tools_base() -> Vec<Value> {
         tool("comparegraph_reviews_show", "Scored reviews: one run with every cell (score or na or missing, the juror's note verbatim, each reference and how it resolved: exact, evidence_base, alias or unique_basename; an ambiguous bare name is unresolved with its candidates).", reviews_schema(json!({ "run":{"type":"string","description":"run id <rubric>/<repo>/<date>-r<round>-<juror>"} }), &["run"])),
         tool("comparegraph_reviews_gap", "Scored reviews: the scored cells below target (target from the rubric, never computed), largest gap first then item and dimension, each with the evidence it cites; counts of missing cells and of references resolved, unresolved and ambiguous. Default: every run not superseded by another.", reviews_schema(json!({
             "rubric":{"type":"string"}, "run":{"type":"string"}, "item":{"type":"string"}, "limit":{"type":"integer","minimum":1,"maximum":2000,"description":"rows listed, default 200"} }), &[])),
+        tool("comparegraph_reviews_check", "Scored reviews: every run against its files and the clone: store pins, rubric hashes, each reference at the run's commit (path, line span, test name, commit, ui capture), fix commits that are ancestors of the run's commit. Problems answer check_failed; aged_cells lists the cells whose cited span differs at --against (default HEAD): the re-score worklist, never a problem. A missing clone or commit is reported as unavailable, not as a failure.", reviews_schema(json!({ "against":{"type":"string","description":"ref the cited spans are compared against, default HEAD"}, "ui_root":{"type":"string"} }), &[])),
+        tool("comparegraph_reviews_findings", "Scored reviews: findings a juror raised (id, item, dimension, severity, status open|fixed|partly|not, title, references, fix commit) with their status in each run of the same rubric and repo, in date and round order.", reviews_schema(json!({ "rubric":{"type":"string"}, "run":{"type":"string"}, "open":{"type":"boolean","description":"only findings not fixed"}, "limit":{"type":"integer","minimum":1,"maximum":2000} }), &[])),
+        tool("comparegraph_reviews_trend", "Scored reviews: the scored cells over time, one series per rubric, repo, item and dimension, points in date and round order with the change from first to last.", reviews_schema(json!({ "rubric":{"type":"string"}, "item":{"type":"string"}, "dimension":{"type":"string"}, "limit":{"type":"integer","minimum":1,"maximum":2000} }), &[])),
         tool("comparegraph_doctor", "Report the store and every provider. Returns a compact envelope.", schema(json!({}), &[])),
     ]
 }
@@ -280,6 +283,9 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
         "comparegraph_reviews_runs" => &["rubric", "repo", "limit", "reviews_root"],
         "comparegraph_reviews_show" => &["run", "reviews_root"],
         "comparegraph_reviews_gap" => &["rubric", "run", "item", "limit", "reviews_root"],
+        "comparegraph_reviews_check" => &["against", "ui_root", "reviews_root"],
+        "comparegraph_reviews_findings" => &["rubric", "run", "open", "limit", "reviews_root"],
+        "comparegraph_reviews_trend" => &["rubric", "item", "dimension", "limit", "reviews_root"],
         n if n.starts_with("comparegraph_ui_") => match n {
             "comparegraph_ui_products" => &["ui_root", "max_nodes"],
             "comparegraph_ui_screens" | "comparegraph_ui_system" => &["product", "ui_root", "max_nodes"],
@@ -544,7 +550,10 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
                 "comparegraph_reviews_rubrics" => ReviewsCmd::Rubrics,
                 "comparegraph_reviews_runs" => ReviewsCmd::Runs { rubric: str_arg(a, "rubric")?, repo: str_arg(a, "repo")?, limit },
                 "comparegraph_reviews_show" => ReviewsCmd::Show { run: req(a, "run")? },
-                _ => ReviewsCmd::Gap { rubric: str_arg(a, "rubric")?, run: str_arg(a, "run")?, item: str_arg(a, "item")?, limit },
+                "comparegraph_reviews_check" => ReviewsCmd::Check { against: str_arg(a, "against")?, ui_root: str_arg(a, "ui_root")?.map(PathBuf::from) },
+                "comparegraph_reviews_findings" => ReviewsCmd::Findings { rubric: str_arg(a, "rubric")?, run: str_arg(a, "run")?, open: matches!(a.get("open"), Some(Value::Bool(true))), limit },
+                "comparegraph_reviews_trend" => ReviewsCmd::Trend { rubric: str_arg(a, "rubric")?, item: str_arg(a, "item")?, dimension: str_arg(a, "dimension")?, limit },
+                _ => ReviewsCmd::Gap { rubric: str_arg(a, "rubric")?, run: str_arg(a, "run")?, item: str_arg(a, "item")?, limit, gate: None, baseline: None },
             };
             Cmd::Reviews { reviews_root: str_arg(a, "reviews_root")?.map(PathBuf::from), what }
         }

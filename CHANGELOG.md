@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - `reviews`: record a juror's scored review (rubric, run, score cells with evidence checked at the run's commit) from CSV, and `reviews gap` lists the cells below target. The engine records scores; it never produces one.
+- `reviews check` and more reference kinds (slice 2): every run is re-checked against its pins, rubric hash and the clone (`test:`, `commit:`, `ui:`, `blob:`, `screen:`, `attach:` as well as paths), cells whose cited span changed are listed as `aged_cells`, a sidecar `FILE.review.json` fills the run fields, and a bare file name in evidence prose is no longer taken as a reference.
+- `reviews findings`, `reviews trend` and markdown import (slice 3): findings with a stable id and their status across rounds, scores over time, and a `.md` review (front matter and a table) read like the CSV. Findings marked fixed must name a commit in the run's history.
+- `reviews gap --gate advisory|enforce [--baseline FILE]` and `reviews export csv|json|md` (slice 4): a gate that fails on cells below target or only on new or lower ones, and an export that imports back to the same cells and findings.
 
 ## [0.1.5] - 2026-12-04
 
