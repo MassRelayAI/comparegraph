@@ -774,3 +774,15 @@ reads a review (`tests/reviews.rs`: claims, matrix and the CSV export are byte-i
   the first pipe table into the same CSV reader.
 - **Slice 4**: `reviews gap --gate advisory|enforce [--baseline FILE]` (CLI only) judges per cell; the baseline is a saved `reviews gap` answer and only
   new or lower cells fail. `reviews export csv|json|md` is CLI only and round-trips through import.
+
+## Surface scorecard (2026-12-10) - provisional
+
+- **A registry file, no schema change.** A surface (id, product, kind, path prefixes, rubrics) is a row of a CSV the caller keeps
+  (`surface-registry/1`, read by `scorecard --registry`), not a store table: surfaces are a product decision that changes with the
+  product, and the store's schema stays as ruled. A claim is placed on a surface by its cited paths, the longest prefix winning,
+  so a claim needs no new field; a claim whose paths match no prefix is counted `unmapped` and its paths are listed.
+- **Side by side, not into.** `scorecard` opens the store read only and reads the review files; it never writes. The reviews
+  firewall of slice 1 stands: `matrix`, `parity` and `relevance` still never read a review, and a score never changes a verdict.
+  The verdict counts use the surface rule of `matrix` (`effective_verdict`); a stale citation counts as `stale`.
+- **The latest run of a rubric** is the one no other run supersedes, then the latest date, round and id. A surface takes only the
+  items it names (`items`), else every item of the run. Confidence `inferred` with the `juror_scores` limitation, as for reviews.

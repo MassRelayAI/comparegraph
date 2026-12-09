@@ -873,6 +873,27 @@ pub enum Cmd {
         #[arg(long)]
         repo: Option<String>,
     },
+    /// Per product surface of a registry (`id,product,kind,paths[,rubrics,items,note]`): the latest claims placed on it by their cited paths, counted by surface tag and by the verdict the surface rule gives, beside the latest scored review of each rubric it names. Reads only
+    Scorecard {
+        /// the surface registry CSV (surface-registry/1)
+        #[arg(long)]
+        registry: PathBuf,
+        /// the clone (default the root)
+        #[arg(long)]
+        repo: Option<String>,
+        /// one surface only
+        #[arg(long)]
+        surface: Option<String>,
+        /// list each placed claim (family, feature, layer, tag, verdict, effective verdict, paths)
+        #[arg(long)]
+        features: bool,
+        /// the folder holding `rubrics/` and `runs/` (default: <root>/reviews)
+        #[arg(long)]
+        reviews_root: Option<PathBuf>,
+        /// feature rows and unmapped paths listed per surface (default 200, at most 2000)
+        #[arg(long)]
+        limit: Option<usize>,
+    },
     /// Surfaces of a clone: each screen found in code (expo-router, Next, React Router, React Navigation, SwiftUI, Compose) and in imported accessibility captures, where it exists (web, phone-ios, phone-android), actions on one phone and not the other, shared view models shown on one platform only, and screens that call no route
     Surfaces {
         #[arg(long)]
@@ -1197,6 +1218,7 @@ fn verb_of(c: &Cmd) -> &'static str {
         Cmd::Matrix { .. } => "matrix",
         Cmd::Parity { .. } => "parity",
         Cmd::Surfaces { .. } => "surfaces",
+        Cmd::Scorecard { .. } => "scorecard",
         Cmd::A11yImport { .. } => "a11y-import",
         Cmd::Reviews { what, .. } => match what {
             ReviewsCmd::Rubric { what: RubricCmd::Add { .. } } => "reviews-rubric-add",
@@ -1486,7 +1508,7 @@ pub fn envelope_for(cli: &Cli) -> Envelope {
                     | Cmd::Ui { what: UiCmd::Diff { .. } | UiCmd::Matrix { .. } | UiCmd::NavDiff { .. } | UiCmd::NetDiff { .. } | UiCmd::GraphDiff { .. } | UiCmd::Verify { .. } | UiCmd::StructureDiff { .. }, .. }
             ) {
                 "derived"
-            } else if matches!(cli.cmd, Cmd::Reviews { what: ReviewsCmd::Import { .. } | ReviewsCmd::Runs { .. } | ReviewsCmd::Show { .. } | ReviewsCmd::Gap { .. } | ReviewsCmd::Check { .. } | ReviewsCmd::Findings { .. } | ReviewsCmd::Trend { .. }, .. }) {
+            } else if matches!(cli.cmd, Cmd::Scorecard { .. }) || matches!(cli.cmd, Cmd::Reviews { what: ReviewsCmd::Import { .. } | ReviewsCmd::Runs { .. } | ReviewsCmd::Show { .. } | ReviewsCmd::Gap { .. } | ReviewsCmd::Check { .. } | ReviewsCmd::Findings { .. } | ReviewsCmd::Trend { .. }, .. }) {
                 "inferred"
             } else if matches!(cli.cmd, Cmd::Claim { .. }) {
                 match v["confidence"].as_str() {
@@ -2220,6 +2242,10 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
                 ReviewsCmd::Export { format, out, rubric, run } => crate::application::reviews_more::export(&cli.root, rr, format, out, rubric.as_deref(), run.as_deref())?,
             }
         }
+        Cmd::Scorecard { registry, repo, surface, features, reviews_root, limit } => crate::application::scorecard::scorecard(
+            &cli.root,
+            &crate::application::scorecard::Opts { registry, repo: repo.as_deref(), surface: surface.as_deref(), features: *features, reviews_root: reviews_root.as_deref(), limit: *limit },
+        )?,
         Cmd::Surfaces { repo, a11y_dir, product } => crate::application::surfaces::surfaces(&cli.root, repo.as_deref(), a11y_dir.as_deref(), product.as_deref())?,
         Cmd::A11yImport { file, product, screen, state, platform, format, out } => {
             let out_dir = out.clone().unwrap_or_else(|| cli.root.clone());

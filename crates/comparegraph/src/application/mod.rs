@@ -31,6 +31,7 @@ pub mod relevance;
 pub mod reviews;
 pub mod reviews_more;
 pub mod retain;
+pub mod scorecard;
 pub mod search;
 pub mod setup;
 pub mod show;

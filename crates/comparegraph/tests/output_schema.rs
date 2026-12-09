@@ -197,6 +197,7 @@ fn calls() -> Vec<(&'static str, Value, usize)> {
         ("comparegraph_matrix", json!({"family":"fam"}), 0),
         ("comparegraph_parity", json!({"family":"fam","repo":"a"}), 0),
         ("comparegraph_surfaces", json!({"repo":"a"}), 0),
+        ("comparegraph_scorecard", json!({"registry":"no-such-registry.csv"}), 0),
         ("comparegraph_claim", json!({"repo":"b","feature":"memory.recall","verdict":"unknown","author":"t"}), 0),
         ("comparegraph_traverse", json!({"repo":"a","qualified_name":q}), 0),
         ("comparegraph_impact", json!({"repo":"a","qualified_name":q}), 0),

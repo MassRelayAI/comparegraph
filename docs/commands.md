@@ -133,6 +133,24 @@ comparegraph matrix chat --layer phone      # the phone column only; the sample 
 comparegraph parity chat                    # per feature: backend, web, phone and who is ahead
 ```
 
+## Surface scorecard
+
+`scorecard --registry FILE [--repo X] [--surface ID] [--features] [--reviews-root DIR] [--limit N]` reads a surface registry, a CSV with
+the columns `id,product,kind,paths` and optional `rubrics,items,note` (`paths`, `rubrics` and `items` are `;`-separated; `kind` is one of
+`web`, `native`, `site`, `console`, `api`, `desktop`, `extension`). Each latest claim of the repo (default the root) is placed on the
+surface whose path prefix is the longest match for one of its cited paths; per surface it answers the claim counts by surface tag
+(`real`, `sample`, `mockup`, `missing`, `untagged`) and by the verdict the surface rule gives (`has`, `partial`, `none`, `unknown`,
+`stale`), the families touched, and for each rubric the surface names the latest run (no other run supersedes it, then the latest
+date and round): its round, date, commit and every cell with score, target and `below_target`. `--features` adds one row per placed
+claim. The summary lists surfaces without claims, surfaces without a review and the count of claims no prefix places (`unmapped`, with
+their paths). Reads only; also an MCP tool. Confidence `inferred` (the scores are a juror's).
+
+```
+id,product,kind,paths,rubrics,items,note
+one,harness,web,apps/web/src/surfaces/one,ui-one-app,,the 5173 app
+engines,harness,api,crates/mr-kernel/src/job_pricing.rs;crates/mr-kernel/src/matching,engine-scorecard,pricing;match,
+```
+
 ## Route edges
 
 A build also links the two sides of an HTTP call inside one repository. A route registered in a server file (axum `.route("/p", get(h))`,

@@ -4987,6 +4987,207 @@
       }
     },
     {
+      "name": "comparegraph_scorecard",
+      "description": "Per product surface of a registry CSV (id,product,kind,paths[,rubrics,items,note]): the latest claims placed on it by their cited paths (longest path prefix wins), counted by surface tag and by the verdict the surface rule gives (only real is has), beside the latest scored review of each rubric it names. Reads only.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "registry": {
+            "type": "string",
+            "description": "path of the surface registry CSV"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "surface": {
+            "type": "string"
+          },
+          "features": {
+            "type": "boolean",
+            "description": "list each placed claim"
+          },
+          "reviews_root": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "registry"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": [
+          "ok",
+          "verb",
+          "schema",
+          "data",
+          "evidence",
+          "cost"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "verb": {
+            "const": "scorecard"
+          },
+          "schema": {
+            "const": 1
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "evidence": {
+            "$ref": "#/$defs/evidence"
+          },
+          "page": {
+            "type": "object",
+            "required": [
+              "next",
+              "total"
+            ]
+          },
+          "cost": {
+            "type": "object",
+            "required": [
+              "rows",
+              "bytes"
+            ]
+          },
+          "error": {
+            "$ref": "#/$defs/error"
+          }
+        },
+        "anyOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "data": {
+                "type": "object",
+                "required": [
+                  "repo",
+                  "registry",
+                  "summary",
+                  "surfaces",
+                  "unmapped"
+                ],
+                "properties": {
+                  "repo": {
+                    "type": "string"
+                  },
+                  "registry": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "object"
+                  },
+                  "surfaces": {
+                    "type": "array"
+                  },
+                  "unmapped": {
+                    "type": "array"
+                  },
+                  "problems": {
+                    "type": "array"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ]
+          }
+        ],
+        "$defs": {
+          "evidence": {
+            "type": "object",
+            "required": [
+              "confidence",
+              "limitations"
+            ],
+            "properties": {
+              "confidence": {
+                "enum": [
+                  "observed",
+                  "derived",
+                  "inferred",
+                  "unknown"
+                ]
+              },
+              "limitations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "detail"
+                  ]
+                }
+              }
+            }
+          },
+          "recovery": {
+            "type": "object",
+            "required": [
+              "kind",
+              "retryable"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            }
+          },
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message",
+              "recovery"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "hint": {
+                "type": "string"
+              },
+              "recovery": {
+                "$ref": "#/$defs/recovery"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "comparegraph_search",
       "description": "Full-text search over symbols of each repo's latest run. Returns a compact, paged envelope of hits with licence-lane labels.",
       "inputSchema": {

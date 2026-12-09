@@ -18,7 +18,7 @@
   <a href="docs/reports/README.md">Reports</a>
 </p>
 
-<!-- sources: Cargo.toml (licence, rust-version); docs/catalog.json (53 tools); walker.rs language_for (29 languages); application/setup.rs (12 clients, the Agents table order); .github/workflows/ci.yml; release.yml (five platform builds, SHA256SUMS); docs/assets/hero.svg (cells from fixtures/gold-map, final rows); docs/reports/2026-10-24-first-result-time.md (times); docs/assets/ui.svg (numbers from the golden tests/golden/ui/diff-room.json: layoutDiff nav columns 3 vs 1, primaries 0 vs 1; styleDiff type sizes 11 vs 6, colours 23 vs 12, onScale4 0.71 vs 0.96) -->
+<!-- sources: Cargo.toml (licence, rust-version); docs/catalog.json (54 tools); walker.rs language_for (29 languages); application/setup.rs (12 clients, the Agents table order); .github/workflows/ci.yml; release.yml (five platform builds, SHA256SUMS); docs/assets/hero.svg (cells from fixtures/gold-map, final rows); docs/reports/2026-10-24-first-result-time.md (times); docs/assets/ui.svg (numbers from the golden tests/golden/ui/diff-room.json: layoutDiff nav columns 3 vs 1, primaries 0 vs 1; styleDiff type sizes 11 vs 6, colours 23 vs 12, onScale4 0.71 vs 0.96) -->
 
 You keep clones of the projects you care about, your own and other people's, and you write down the features you want to compare. CompareGraph reads every clone into one graph and helps you, or your coding agent, fill in a table of features against repositories. Each answer is `has`, `partial` or `none`, and each points at the code, or at the search that found nothing. It also compares screens, not only code: the same page in two products, measured from its structure, with screenshots as context ([below](#compare-screens-not-only-code)). It is free and open source (Apache-2.0), one program on your machine; it reads clones and never runs them, and the engine never calls an AI model or the network.
 
@@ -352,7 +352,7 @@ Global options `--root` and `--pretty`, then verbs in four groups: build and ins
 
 ### MCP tools
 
-`comparegraph mcp` serves 53 tools over stdio (52 read-only, one write: `comparegraph_claim`); there is deliberately no `decide` tool. [MCP tools](docs/mcp-tools.md) has the table; `docs/catalog.json` is the machine-readable source and `catalog --check` guards it in CI.
+`comparegraph mcp` serves 54 tools over stdio (53 read-only, one write: `comparegraph_claim`); there is deliberately no `decide` tool. [MCP tools](docs/mcp-tools.md) has the table; `docs/catalog.json` is the machine-readable source and `catalog --check` guards it in CI.
 
 ### The vault, configuration, library
 
@@ -599,9 +599,9 @@ Nothing below exists yet, and the maintainer decides the order. Full list with t
 | [`docs/dev/language-fixtures.md`](docs/dev/language-fixtures.md) | One fixture per grammar, the committed digests, how to re-gold after a grammar bump |
 | [`docs/usage.md`](docs/usage.md) | What you get, configuration, the vault, library usage |
 | [`docs/commands.md`](docs/commands.md) | The CLI reference |
-| [`docs/mcp-tools.md`](docs/mcp-tools.md) | The 53 MCP tools |
+| [`docs/mcp-tools.md`](docs/mcp-tools.md) | The 54 MCP tools |
 | [`docs/faq.md`](docs/faq.md), [`docs/troubleshooting.md`](docs/troubleshooting.md) | Questions and fixes |
-| [`docs/catalog.json`](docs/catalog.json) | The 53 MCP tools and 25 error codes, generated and CI-checked |
+| [`docs/catalog.json`](docs/catalog.json) | The 54 MCP tools and 25 error codes, generated and CI-checked |
 | [`docs/decisions.md`](docs/decisions.md) | Every provisional choice, the alternative, and what would change it |
 | [`docs/design.md`](docs/design.md) | The design |
 | [`docs/roadmap.md`](docs/roadmap.md) | What comes next and what each plan left behind, with the measurement behind every item |

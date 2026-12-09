@@ -3,7 +3,7 @@
 The tools `comparegraph mcp` serves. [`catalog.json`](catalog.json) is the machine-readable source for the tool list and the error codes; `comparegraph catalog --check` fails when it drifts from the code.
 
 `comparegraph mcp` speaks JSON-RPC 2.0 over stdio, one object per line, protocol `2025-06-18`. Every tool returns the same
-envelope as the CLI. 53 tools: 52 read-only, one write (`comparegraph_claim`). The list is generated into
+envelope as the CLI. 54 tools: 53 read-only, one write (`comparegraph_claim`). The list is generated into
 [`docs/catalog.json`](catalog.json) and checked in CI by `comparegraph catalog --check`.
 
 | Tool | Answers | Key arguments |
@@ -23,6 +23,7 @@ envelope as the CLI. 53 tools: 52 read-only, one write (`comparegraph_claim`). T
 | `comparegraph_matrix` | Features against clones, prevalence, gaps, differentiators; `relatedness` is `not run` until relate has scored the clone | `family`; optional `layer` (backend, web or phone: each cell is that layer's claim only), `relate` (bool, default false: score unscored comparators first) |
 | `comparegraph_parity` | Web against phone per feature for one clone (default the root): each layer's status under the surface rule (only `real` counts as has) and the features where the front ends differ | `family`; optional `repo` |
 | `comparegraph_surfaces` | Screens of a clone found in code (expo-router, Next, React Router, React Navigation, SwiftUI, Compose) and in imported accessibility captures: where each exists (web, phone-ios, phone-android), actions on one phone and not the other, shared view models shown on one platform only, and screens that call no route (UI only). |
+| `comparegraph_scorecard` | Per product surface of a registry CSV: the latest claims placed on it by their cited paths, counted by surface tag and by the verdict the surface rule gives (only `real` is has), beside the latest scored review of each rubric it names. Reads only. | `registry`; optional `repo`, `surface`, `features`, `reviews_root`, `limit` |
 | `comparegraph_ui_products` | UI evidence: products with screens, evidence files, states, flows, menus | optional `ui_root`, `max_nodes` |
 | `comparegraph_ui_screens` | UI evidence: the screens of a product with archetype and captures | `product` |
 | `comparegraph_ui_show` | UI evidence: one capture with E1..E12 pass/fail, layout, style, image path | `product`, `screen`; optional `state`, `viewport`, `seat` |
@@ -83,4 +84,4 @@ other keys stay open, so the schema is always a widening of the real answer). `t
 the text content. A failed call has `ok: false`, `data: null` and an `error` with `code`, `message`, optional `hint` and a machine-readable `recovery`
 (`{kind, operation?, retryable}`; `kind` is `fix_arguments`, `retry`, `run_command`, `inspect`, `choose_candidate` or `none`). The per-tool part is
 one line of `crates/comparegraph/src/application/output_schema.rs`; `tests/output_schema.rs` calls every tool on the fixtures and validates the real
-answer against the advertised schema. Together the 53 schemas are about 73 KB on the wire (a test holds the total under 75 KB) (the input schemas are about 27 KB).
+answer against the advertised schema. Together the 54 schemas are about 73 KB on the wire (a test holds the total under 75 KB) (the input schemas are about 27 KB).

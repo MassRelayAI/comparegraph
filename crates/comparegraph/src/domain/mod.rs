@@ -5,6 +5,7 @@ pub mod ids;
 pub mod licence;
 pub mod relevance;
 pub mod review;
+pub mod surface;
 pub mod retention;
 pub mod run;
 pub mod ui;
