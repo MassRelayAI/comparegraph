@@ -7,7 +7,7 @@ use super::claim::claims_in;
 use super::matrix::effective_verdict;
 use super::reviews::{folder, juror_limit, limit_of, list_runs, num, rubric_for, truncated};
 use super::{AppError, Result};
-use crate::domain::surface::{parse_registry, place, Surface};
+use crate::domain::surface::{claim_cap, lifecycle_of, parse_lifecycle, parse_registry, place, Lifecycle, Surface};
 use crate::store::Store;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -23,6 +23,8 @@ pub struct Opts<'a> {
     pub features: bool,
     pub reviews_root: Option<&'a Path>,
     pub limit: Option<usize>,
+    /// The lifecycle file (D558 of the caller): status and cap per surface, and capped verdict counts beside the uncapped ones.
+    pub lifecycle: Option<&'a Path>,
 }
 
 fn zero(keys: &[&str]) -> BTreeMap<String, usize> {
@@ -44,6 +46,14 @@ pub fn scorecard(root: &Path, o: &Opts) -> Result<Value> {
             ));
         }
     }
+    let lc: Option<Vec<Lifecycle>> = match o.lifecycle {
+        Some(p) => {
+            let b = super::reviews::read_capped(p)?;
+            let t = super::reviews::text_of(&b, p)?;
+            Some(parse_lifecycle(&t).map_err(|e| AppError::InvalidArguments(format!("{}: {e}", p.display())))?)
+        }
+        None => None,
+    };
     let store = Store::open_read_only(root)?;
     let repo = match o.repo {
         Some(r) => r.to_string(),
@@ -65,11 +75,12 @@ pub fn scorecard(root: &Path, o: &Opts) -> Result<Value> {
     struct Acc {
         by_tag: BTreeMap<String, usize>,
         by_verdict: BTreeMap<String, usize>,
+        by_verdict_capped: BTreeMap<String, usize>,
         families: BTreeSet<String>,
         total: usize,
         rows: Vec<Value>,
     }
-    let mut acc: BTreeMap<&str, Acc> = reg.iter().map(|s| (s.id.as_str(), Acc { by_tag: zero(TAGS), by_verdict: zero(VERDICTS), ..Default::default() })).collect();
+    let mut acc: BTreeMap<&str, Acc> = reg.iter().map(|s| (s.id.as_str(), Acc { by_tag: zero(TAGS), by_verdict: zero(VERDICTS), by_verdict_capped: zero(VERDICTS), ..Default::default() })).collect();
     let (mut placed, mut unmapped, mut unmapped_paths) = (0usize, 0usize, BTreeSet::new());
     let mut no_location = 0usize;
     for c in &all {
@@ -94,18 +105,24 @@ pub fn scorecard(root: &Path, o: &Opts) -> Result<Value> {
         }
         placed += 1;
         let stale = c.locations.iter().any(|x| x.stale);
-        let eff = if stale { "stale".to_string() } else { effective_verdict(&c.verdict, c.surface.as_deref()) };
+        let eff = if stale { "stale".to_string() } else { effective_verdict(&c.verdict, c.surface.as_deref(), None) };
+        let ccap = lc.as_ref().and_then(|rows| {
+            let paths: Vec<&str> = c.locations.iter().map(|l| l.path.as_str()).collect();
+            claim_cap(rows, &reg, &paths, c.layer.as_deref())
+        });
+        let capped = if stale { "stale".to_string() } else { effective_verdict(&c.verdict, c.surface.as_deref(), ccap) };
         let tag = c.surface.clone().unwrap_or_else(|| "untagged".into());
         for id in on {
             let a = acc.get_mut(id).unwrap();
             a.total += 1;
             *a.by_tag.entry(tag.clone()).or_default() += 1;
             *a.by_verdict.entry(eff.clone()).or_default() += 1;
+            *a.by_verdict_capped.entry(capped.clone()).or_default() += 1;
             a.families.insert(c.family.clone());
             if o.features {
                 let paths: BTreeSet<&str> = c.locations.iter().filter(|l| place(&reg, &l.path).is_some_and(|s| s.id == id)).map(|l| l.path.as_str()).collect();
                 a.rows.push(json!({ "family": c.family, "feature": c.feature, "layer": c.layer, "surface_tag": c.surface, "verdict": c.verdict,
-                                    "effective": eff, "claim": c.id, "paths": paths }));
+                                    "effective": eff, "cap": ccap, "capped": capped, "claim": c.id, "paths": paths }));
             }
         }
     }
@@ -160,6 +177,14 @@ pub fn scorecard(root: &Path, o: &Opts) -> Result<Value> {
         }
         let mut v = json!({ "id": s.id, "product": s.product, "kind": s.kind, "paths": s.paths, "rubrics": s.rubrics, "note": s.note,
             "claims": { "total": a.total, "by_tag": a.by_tag, "by_verdict": a.by_verdict, "families": a.families }, "reviews": reviews });
+        if let Some(rows) = lc.as_ref() {
+            // the surface's own row: the lifecycle row of its first path (a path row below it may differ; the capped counts use each claim's paths)
+            let own = s.paths.iter().find_map(|p| lifecycle_of(rows, p));
+            v["status"] = json!(own.map(|r| r.status.as_str()));
+            v["cap"] = json!(own.map(|r| r.cap.as_str()));
+            v["since"] = json!(own.map(|r| r.since.as_str()));
+            v["claims"]["by_verdict_capped"] = json!(a.by_verdict_capped);
+        }
         if o.features {
             let mut rows = a.rows;
             rows.sort_by(|x, y| (x["family"].as_str(), x["feature"].as_str(), x["layer"].as_str()).cmp(&(y["family"].as_str(), y["feature"].as_str(), y["layer"].as_str())));
@@ -185,7 +210,9 @@ pub fn scorecard(root: &Path, o: &Opts) -> Result<Value> {
     Ok(json!({
         "repo": repo, "registry": o.registry.display().to_string(),
         "summary": { "surfaces": surfaces.len(), "claims": all.len(), "placed": placed, "unmapped": unmapped, "no_location": no_location,
-                     "without_claims": without_claims, "without_review": without_review, "rule": "only a real claim reads has; sample reads partial at best; mockup and missing read none; an untagged claim keeps its verdict" },
+                     "without_claims": without_claims, "without_review": without_review, "rule": "only a real claim reads has; sample reads partial at best; mockup and missing read none; an untagged claim keeps its verdict",
+                     "lifecycle": o.lifecycle.map(|p| p.display().to_string()),
+                     "cap_rule": "with --lifecycle: a claim takes the lowest cap among its cited paths in its own layer; real changes nothing, sample makes has read partial, mockup reads none (by_verdict_capped)" },
         "surfaces": surfaces, "unmapped": unmapped_list, "problems": problems, "limitation_items": lims,
     }))
 }

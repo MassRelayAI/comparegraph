@@ -121,7 +121,8 @@ fn tools_base() -> Vec<Value> {
             "family": {"type":"string"}, "repo": {"type":"string"} }), &["family"])),
         tool("comparegraph_scorecard", "Per product surface of a registry CSV (id,product,kind,paths[,rubrics,items,note]): the latest claims placed on it by their cited paths (longest path prefix wins), counted by surface tag and by the verdict the surface rule gives (only real is has), beside the latest scored review of each rubric it names. Reads only.", schema(json!({
             "registry": {"type":"string","description":"path of the surface registry CSV"}, "repo": {"type":"string"}, "surface": {"type":"string"},
-            "features": {"type":"boolean","description":"list each placed claim"}, "reviews_root": {"type":"string"}, "limit": {"type":"integer"} }), &["registry"])),
+            "features": {"type":"boolean","description":"list each placed claim"}, "reviews_root": {"type":"string"}, "limit": {"type":"integer"},
+            "lifecycle": {"type":"string","description":"path of a lifecycle CSV (paths,surface,status,cap,...): status and cap per surface, and capped verdict counts"} }), &["registry"])),
         tool("comparegraph_surfaces", "Screens of a clone found in code (expo-router, Next, React Router, React Navigation, SwiftUI, Compose) and in imported accessibility captures: where each exists (web, phone-ios, phone-android), actions on one phone and not the other, shared view models shown on one platform only, and screens that call no route (UI only).", schema(json!({
             "repo": {"type":"string"}, "a11y_dir": {"type":"string","description":"directory holding ui-a11y/ (default: the root)"}, "product": {"type":"string"} }), &[])),
         tool("comparegraph_claim", "WRITE: record a claim (has|partial|none|unknown) about a feature in a clone. author is required; has/partial need at least one citation in `at` (path:start-end) that resolves now; none needs `searched` terms that name the feature and find nothing, or find hits that you list in `read_hits` after reading each.", schema(json!({
@@ -282,7 +283,7 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
         "comparegraph_matrix" => &["family", "relate", "reach", "layer"],
         "comparegraph_parity" => &["family", "repo"],
         "comparegraph_surfaces" => &["repo", "a11y_dir", "product"],
-        "comparegraph_scorecard" => &["registry", "repo", "surface", "features", "reviews_root", "limit"],
+        "comparegraph_scorecard" => &["registry", "repo", "surface", "features", "reviews_root", "limit", "lifecycle"],
         "comparegraph_reviews_rubrics" => &["reviews_root"],
         "comparegraph_reviews_runs" => &["rubric", "repo", "limit", "reviews_root"],
         "comparegraph_reviews_show" => &["run", "reviews_root"],
@@ -571,6 +572,7 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
                 None | Some(Value::Null) => None,
                 Some(_) => Some(uint_arg(a, "limit", 200)?),
             },
+            lifecycle: str_arg(a, "lifecycle")?.map(PathBuf::from),
         },
         "comparegraph_surfaces" => Cmd::Surfaces { repo: str_arg(a, "repo")?, a11y_dir: str_arg(a, "a11y_dir")?.map(PathBuf::from), product: str_arg(a, "product")? },
         "comparegraph_parity" => Cmd::Parity { family: req(a, "family")?, repo: str_arg(a, "repo")? },

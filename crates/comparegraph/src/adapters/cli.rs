@@ -893,6 +893,9 @@ pub enum Cmd {
         /// feature rows and unmapped paths listed per surface (default 200, at most 2000)
         #[arg(long)]
         limit: Option<usize>,
+        /// a lifecycle CSV (paths,surface,status,cap,...): status and cap per surface, and the capped verdict counts beside the uncapped ones
+        #[arg(long)]
+        lifecycle: Option<PathBuf>,
     },
     /// Surfaces of a clone: each screen found in code (expo-router, Next, React Router, React Navigation, SwiftUI, Compose) and in imported accessibility captures, where it exists (web, phone-ios, phone-android), actions on one phone and not the other, shared view models shown on one platform only, and screens that call no route
     Surfaces {
@@ -2242,9 +2245,9 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
                 ReviewsCmd::Export { format, out, rubric, run } => crate::application::reviews_more::export(&cli.root, rr, format, out, rubric.as_deref(), run.as_deref())?,
             }
         }
-        Cmd::Scorecard { registry, repo, surface, features, reviews_root, limit } => crate::application::scorecard::scorecard(
+        Cmd::Scorecard { registry, repo, surface, features, reviews_root, limit, lifecycle } => crate::application::scorecard::scorecard(
             &cli.root,
-            &crate::application::scorecard::Opts { registry, repo: repo.as_deref(), surface: surface.as_deref(), features: *features, reviews_root: reviews_root.as_deref(), limit: *limit },
+            &crate::application::scorecard::Opts { registry, repo: repo.as_deref(), surface: surface.as_deref(), features: *features, reviews_root: reviews_root.as_deref(), limit: *limit, lifecycle: lifecycle.as_deref() },
         )?,
         Cmd::Surfaces { repo, a11y_dir, product } => crate::application::surfaces::surfaces(&cli.root, repo.as_deref(), a11y_dir.as_deref(), product.as_deref())?,
         Cmd::A11yImport { file, product, screen, state, platform, format, out } => {

@@ -5012,6 +5012,10 @@
           },
           "limit": {
             "type": "integer"
+          },
+          "lifecycle": {
+            "type": "string",
+            "description": "path of a lifecycle CSV (paths,surface,status,cap,...): status and cap per surface, and capped verdict counts"
           }
         },
         "required": [

@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `reviews findings`, `reviews trend` and markdown import (slice 3): findings with a stable id and their status across rounds, scores over time, and a `.md` review (front matter and a table) read like the CSV. Findings marked fixed must name a commit in the run's history.
 - `reviews gap --gate advisory|enforce [--baseline FILE]` and `reviews export csv|json|md` (slice 4): a gate that fails on cells below target or only on new or lower ones, and an export that imports back to the same cells and findings.
 - `scorecard --registry FILE`: per product surface of a surface registry (`id,product,kind,paths[,rubrics,items,note]`, kinds web, native, site, console, api, desktop, extension), the latest claims placed on it by their cited paths (the longest path prefix wins), counted by surface tag and by the verdict the surface rule gives (only `real` is `has`), beside the latest scored review of each rubric it names; `--features` lists each placed claim, `--surface` one surface. Reads only; also an MCP tool. Reviews still never change a verdict.
+- `scorecard --lifecycle FILE`: a lifecycle CSV (`paths,surface,status,cap[,since,decision,evidence]`; status `active|legacy|parked|retired|mock`, cap `real|sample|mockup`, longest prefix wins) adds `status`, `cap` and `since` per surface and `by_verdict_capped` beside `by_verdict`: a claim takes the lowest cap among its cited paths in its own layer (backend `api`; web `web|console|site|desktop|extension`; phone `native`), and a `sample` cap makes `has` read `partial`, a `mockup` cap reads `none`. Also an MCP argument.
+
+### Changed
+- `matrix::effective_verdict` takes the cap as a third argument (`None` keeps the old rule); `matrix` and `parity` pass `None` for now.
 
 ## [0.1.5] - 2026-12-04
 

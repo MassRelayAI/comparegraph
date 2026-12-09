@@ -77,11 +77,17 @@ pub fn matrix_reach(
 
 /// The verdict a matrix cell shows for a claim with a surface tag: only `real` keeps `has`; `sample` reads `partial` at best;
 /// `mockup` and `missing` read `none`. A claim with no tag (every comparator's, and older claims) keeps its verdict.
-pub fn effective_verdict(verdict: &str, surface: Option<&str>) -> String {
-    match surface {
+pub fn effective_verdict(verdict: &str, surface: Option<&str>, cap: Option<&str>) -> String {
+    let v: String = match surface {
         Some("sample") if verdict == "has" => "partial".into(),
         Some("mockup") | Some("missing") => "none".into(),
         _ => verdict.into(),
+    };
+    // the lifecycle cap of the cited paths (D558): sample makes has read partial, mockup reads none; real changes nothing
+    match cap {
+        Some("sample") if v == "has" => "partial".into(),
+        Some("mockup") => "none".into(),
+        _ => v,
     }
 }
 
@@ -146,7 +152,7 @@ pub fn matrix_layer(
         }
         cl.insert(
             key,
-            if stale { "unknown*".into() } else { effective_verdict(&x.verdict, x.surface.as_deref()) },
+            if stale { "unknown*".into() } else { effective_verdict(&x.verdict, x.surface.as_deref(), None) },
         );
     }
     let mut dec: HashMap<String, String> = HashMap::new();
@@ -259,4 +265,18 @@ pub fn matrix_layer(
         not_run,
         archived_skipped,
     })
+}
+
+#[cfg(test)]
+mod cap_tests {
+    use super::effective_verdict;
+    #[test]
+    fn the_lifecycle_cap_lowers_the_verdict() {
+        assert_eq!(effective_verdict("has", Some("real"), Some("sample")), "partial"); // legacy: has reads partial
+        assert_eq!(effective_verdict("has", Some("real"), Some("mockup")), "none"); // retired or parked: none
+        assert_eq!(effective_verdict("partial", None, Some("mockup")), "none");
+        assert_eq!(effective_verdict("has", Some("real"), Some("real")), "has");
+        assert_eq!(effective_verdict("has", Some("real"), None), "has");
+        assert_eq!(effective_verdict("unknown", Some("real"), Some("sample")), "unknown");
+    }
 }

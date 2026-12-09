@@ -135,7 +135,7 @@ comparegraph parity chat                    # per feature: backend, web, phone a
 
 ## Surface scorecard
 
-`scorecard --registry FILE [--repo X] [--surface ID] [--features] [--reviews-root DIR] [--limit N]` reads a surface registry, a CSV with
+`scorecard --registry FILE [--repo X] [--surface ID] [--features] [--reviews-root DIR] [--limit N] [--lifecycle FILE]` reads a surface registry, a CSV with
 the columns `id,product,kind,paths` and optional `rubrics,items,note` (`paths`, `rubrics` and `items` are `;`-separated; `kind` is one of
 `web`, `native`, `site`, `console`, `api`, `desktop`, `extension`). Each latest claim of the repo (default the root) is placed on the
 surface whose path prefix is the longest match for one of its cited paths; per surface it answers the claim counts by surface tag
@@ -149,6 +149,23 @@ their paths). Reads only; also an MCP tool. Confidence `inferred` (the scores ar
 id,product,kind,paths,rubrics,items,note
 one,harness,web,apps/web/src/surfaces/one,ui-one-app,,the 5173 app
 engines,harness,api,crates/mr-kernel/src/job_pricing.rs;crates/mr-kernel/src/matching,engine-scorecard,pricing;match,
+```
+
+`--lifecycle FILE` adds a lifecycle cap. The file is a CSV with `paths,surface,status,cap` and optional `since,decision,evidence`;
+`status` is one of `active`, `legacy`, `parked`, `retired` or `mock`, and `cap` is one of `real`, `sample` or `mockup`. A row covers
+one or more `;`-separated path prefixes, and the longest prefix wins. Each surface then also answers `status`, `cap` and `since`
+(from the row of its first path) and `claims.by_verdict_capped`, shown beside the uncapped `by_verdict`.
+
+A claim takes the lowest cap among its cited paths in its own layer. The layers map to registry kinds: backend is `api`; web is
+`web`, `console`, `site`, `desktop` and `extension`; phone is `native`. A claim with no layer, or with no cited path in its layer,
+uses all its paths. The cap applies after the surface rule: `real` changes nothing, `sample` makes `has` read `partial`, and `mockup`
+reads `none`. With `--features`, each row carries `cap` and `capped`. `matrix` and `parity` do not apply a cap yet.
+
+```
+paths,surface,status,cap,since,decision,evidence
+apps/web,web-shell,active,real,2026-11-30,D512,
+apps/web/src/settings,web-shell,legacy,sample,2026-12-07,D520,
+apps/one,rn-one,retired,mockup,2026-12-04,D528,
 ```
 
 ## Route edges

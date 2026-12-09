@@ -69,7 +69,7 @@ pub fn parity(root: &Path, family: &str, repo: Option<&str>) -> Result<Parity> {
         let v = if stale {
             "unknown*".into()
         } else {
-            effective_verdict(&c.verdict, c.surface.as_deref())
+            effective_verdict(&c.verdict, c.surface.as_deref(), None)
         };
         by.entry(c.feature.clone())
             .or_default()
