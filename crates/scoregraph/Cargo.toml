@@ -6,6 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 description = "The scoring cut of CompareGraph: rubrics, scored rounds, findings, what to fix next, gates, rule self-tests"
 
+[lib]
+name = "scoregraph"
+path = "src/lib.rs"
+
 [[bin]]
 name = "scoregraph"
 path = "src/main.rs"

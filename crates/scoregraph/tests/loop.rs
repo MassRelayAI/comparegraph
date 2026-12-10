@@ -171,6 +171,38 @@ fn the_gate_refuses_a_drop_a_skipped_cell_and_a_loosened_rubric_with_its_own_exi
 }
 
 #[test]
+fn personal_data_never_reaches_a_run_file_or_an_export() {
+    let f = fx();
+    let root = f.root();
+    let csv = f.tmp.path().join("pii.csv");
+    std::fs::write(&csv, format!("screen,dimension,score,evidence,sha\ncheckout,layout,6,\"ask jane.roe@example.com, render.py:2\",{0}\ncheckout,copy,9,\"render.py:2\",{0}\n", f.sha)).unwrap();
+    let args = ["score", csv.to_str().unwrap(), "--rubric", "shop-review", "--repo", "shop", "--by", "tester", "--juror", "jury-a", "--date", "2026-12-08"];
+    let (e, code) = run(&root, &args);
+    assert_eq!((code, e["error"]["code"].as_str()), (1, Some("check_failed")), "{e}");
+    assert_eq!(e["error"]["data"]["fields"][0]["field"], "checkout/layout note", "{e}");
+    assert!(!e.to_string().contains("jane.roe"), "a refusal never repeats the value: {e}");
+    assert!(!root.join("reviews/runs").exists(), "nothing was written");
+    let mut red = args.to_vec();
+    red.push("--redact");
+    let v = ok(&root, &red);
+    assert_eq!(v["redaction"]["removed"]["email"], 1, "{v}");
+    let id = v["runs"][0]["id"].as_str().unwrap();
+    let file = root.join("reviews/runs").join(format!("{id}.json"));
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(!text.contains("jane.roe") && text.contains("[email:"), "{text}");
+    // the evidence reference in the same note still resolved
+    assert_eq!(ok(&root, &["show", id])["cells"].as_array().unwrap().iter().find(|c| c["dimension"] == "layout").unwrap()["evidence"], "cited");
+    // a run file that holds personal data (written before the scan existed) refuses the whole export
+    let out = f.tmp.path().join("out");
+    assert_eq!(ok(&root, &["export", "csv", "--out", out.to_str().unwrap()])["runs"], 1);
+    std::fs::write(&file, text.replacen("[email:", "jane.roe@example.com [email:", 1)).unwrap();
+    let out2 = f.tmp.path().join("out2");
+    let (e, code) = run(&root, &["export", "csv", "--out", out2.to_str().unwrap()]);
+    assert_eq!((code, e["error"]["code"].as_str()), (1, Some("check_failed")), "{e}");
+    assert!(!out2.exists(), "nothing was exported");
+}
+
+#[test]
 fn the_example_rules_of_scoregraph_v0_pass_their_self_test_and_a_hollow_rule_is_refused() {
     let ex = repo_root().join("fixtures/score/example");
     let tmp = tempfile::tempdir().unwrap();

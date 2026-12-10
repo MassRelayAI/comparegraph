@@ -811,3 +811,20 @@ reads a review (`tests/reviews.rs`: claims, matrix and the CSV export are byte-i
   intake with red-first `rule accept`, redaction, the input adapters. `repo add` of `scoregraph` writes the same `repo` row as `add`.
 - **The gate between rounds normalises scores to the rubric's scale** (0..1), so the noise cap means the same under every rubric;
   several runs on one side are repeats, and only the base's spread is the tolerance.
+
+## Score parity and the v0 ports (2026-12-10, 0.1.6)
+
+- **Both binaries expose the same scoring verbs from one code path.** The maintainer: "make it best for both comparegraph and
+  scoregraph". `comparegraph reviews` gains `next`, `gate`, `index`, `rules selftest|eval|draft|accept`, `decision add`,
+  `decisions`, `feedback add|list` and `privacy-check`; scoregraph gains the new ones. Exit codes come from the answer
+  (`improve::exit_code`), so a gate exits 10 to 13 under either binary. A parity test holds the answers equal.
+- **A loosening needs a logged decision.** `decision/1` names who, why and what it binds to: a rubric loosening is bound to the head
+  rubric's name and the sha256 its runs pinned; a rule loosening to its from and to versions. The gate honours a decision only
+  when its digest is a `decision-add` entry of an intact action log, so a line typed into `decisions.jsonl` or edited later allows
+  nothing. An allowed loosening warns (still code 13, level `warn`); the head is still judged under the base rubric, so a decision
+  approves the rubric change, never a drop in the same round.
+- **No personal data is written.** `reviews import` / `scoregraph score` and `feedback add` refuse an email, a phone number or a
+  long digit run in free text unless `--redact`; `export` refuses runs that hold one. A hit names fields and classes, never values.
+- **A rule is accepted red first.** `rules accept` takes a rule only when its self-test fails red and passes green and it fails on
+  the product's facts today; a rule that passes today marks its feedback `not-reproduced` and is refused.
+- **Not ported**: the input adapters and the SQLite score ledger (reasons in `docs/dev/score-split.md` §4).

@@ -64,6 +64,8 @@ libc = "0.2.186"
 
 [dev-dependencies]
 assert_cmd = "2"
+# the parity test runs the scoregraph command line in process beside this binary (tests/score_parity.rs)
+scoregraph = { path = "../scoregraph" }
 predicates = "3"
 tempfile = "3"
 rusqlite = { version = "0.41", features = ["bundled"] }

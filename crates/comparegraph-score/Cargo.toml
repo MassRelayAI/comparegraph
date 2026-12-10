@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "CompareGraph's scoring side on its own: rubrics, scored rounds, findings, gates, executable rules; no comparing"
+description = "CompareGraph's scoring side on its own: rubrics, scored rounds, findings, gates, executable rules, decisions, feedback, PII redaction; no comparing"
 
 [lib]
 name = "comparegraph_score"
@@ -14,6 +14,7 @@ path = "src/lib.rs"
 comparegraph-core = { path = "../comparegraph-core" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+regex = "1"
 
 [dev-dependencies]
 tempfile = { workspace = true }

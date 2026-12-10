@@ -2,13 +2,15 @@
 // crates/scoregraph-core/src/gate.rs: `compare`, `gate`, the exit codes and their order;
 // crates/scoregraph-core/src/ruleset.rs: the idea of `loosenings`), Copyright 2026 The scoregraph authors, Apache-2.0.
 // Changed here: the gate compares plain units (a review cell, or anything with a score and a band), and the rules it
-// guards are a review rubric; decision records that allow a loosening are not ported, so every loosening blocks.
+// guards are a review rubric; a loosening is allowed only by a `decision/1` bound to the head rubric's snapshot
+// (decision.rs), and then it warns instead of blocking.
 //! The regression gate: does the head score lower than the base beyond the base's measured noise?
 //!
 //! The head is judged under the BASE rules, and also under its own when they differ, and the gate takes every reason
 //! from both, so a head that changes the rules and the product together cannot buy a pass with the rule change. For a
 //! scored review the rules are the rubric: a rubric saved under a new name with a lower target, a dropped dimension or
-//! a narrower `applies_to` is a loosening and blocks by itself.
+//! a narrower `applies_to` is a loosening and blocks by itself, unless a recorded decision allows it: then it warns, and the
+//! head is still judged under the base rubric, so a decision approves the rule change, never a drop in the same round.
 //!
 //! | code | meaning |
 //! |---|---|
@@ -16,11 +18,12 @@
 //! | 10 | a unit that met its target on the base is below it on the head |
 //! | 11 | the score dropped beyond the base's noise band |
 //! | 12 | coverage dropped: a unit measured on the base is not measured on the head (a skipped check is not a pass) |
-//! | 13 | the rules were loosened |
+//! | 13 | the rules were loosened without a decision that allows it |
 //!
 //! When several reasons block, the code is the first of 13, 10, 12, 11 (a skipped check explains a drop, so it is named
 //! first). Noise is the base's only: the head is the thing under test and cannot widen its own tolerance. Zero measured
 //! units on either side is refused, never green.
+use crate::decision::Decision;
 use crate::noise;
 use crate::review::{Rubric, Run};
 use serde::Serialize;
@@ -143,6 +146,9 @@ pub struct Loosening {
     /// removed | target-lowered | applies-narrowed | scale-changed
     pub what: String,
     pub detail: String,
+    /// The decision that allows it, when one does.
+    pub decision: Option<String>,
+    pub allowed: bool,
 }
 
 /// What the head rubric lets through that the base held back. `items` are the items scored on either side: a dimension
@@ -154,20 +160,22 @@ pub fn rubric_loosenings(base: &Rubric, head: &Rubric, items: &BTreeSet<String>)
             dimension: "*".into(),
             what: "scale-changed".into(),
             detail: format!("{}..{} -> {}..{}", n(base.scale_min), n(base.scale_max), n(head.scale_min), n(head.scale_max)),
+            decision: None,
+            allowed: false,
         });
     }
     for d in &base.dimensions {
         if head.dimension(&d.id).is_none() {
-            out.push(Loosening { dimension: d.id.clone(), what: "removed".into(), detail: String::new() });
+            out.push(Loosening { dimension: d.id.clone(), what: "removed".into(), detail: String::new(), decision: None, allowed: false });
             continue;
         }
         let (tb, th) = (base.target_of(&d.id), head.target_of(&d.id));
         if th < tb {
-            out.push(Loosening { dimension: d.id.clone(), what: "target-lowered".into(), detail: format!("{} -> {}", n(tb), n(th)) });
+            out.push(Loosening { dimension: d.id.clone(), what: "target-lowered".into(), detail: format!("{} -> {}", n(tb), n(th)), decision: None, allowed: false });
         }
         let lost: Vec<&str> = items.iter().filter(|i| base.applies(&d.id, i) && !head.applies(&d.id, i)).map(String::as_str).collect();
         if !lost.is_empty() {
-            out.push(Loosening { dimension: d.id.clone(), what: "applies-narrowed".into(), detail: lost.join(", ") });
+            out.push(Loosening { dimension: d.id.clone(), what: "applies-narrowed".into(), detail: lost.join(", "), decision: None, allowed: false });
         }
     }
     out
@@ -221,15 +229,26 @@ pub struct Report {
 }
 
 /// The gate over scored reviews. `base_runs` and `head_runs` are the repeats of each side. Refuses (Err) when either
-/// side has no scored cell under the base rubric.
-pub fn gate_runs(base_rubric: &Rubric, head_rubric: &Rubric, base_runs: &[&Run], head_runs: &[&Run], cap: f64) -> Result<Report, String> {
+/// side has no scored cell under the base rubric. `decisions` are the ones the caller honours (logged in the action log);
+/// one allows a loosening when it is bound to the head rubric's name and to the sha256 the head runs pinned.
+pub fn gate_runs(base_rubric: &Rubric, head_rubric: &Rubric, base_runs: &[&Run], head_runs: &[&Run], cap: f64, decisions: &[Decision]) -> Result<Report, String> {
     let items: BTreeSet<String> = base_runs.iter().chain(head_runs).flat_map(|r| r.cells.iter().map(|c| c.item.clone())).collect();
-    let loose = if base_rubric == head_rubric { vec![] } else { rubric_loosenings(base_rubric, head_rubric, &items) };
+    let mut loose = if base_rubric == head_rubric { vec![] } else { rubric_loosenings(base_rubric, head_rubric, &items) };
+    let head_sha = head_runs.first().map_or("", |r| r.rubric.sha256.as_str());
+    for l in &mut loose {
+        if let Some(d) = decisions.iter().find(|d| d.allows_rubric(&base_rubric.name, &head_rubric.name, head_sha, l)) {
+            (l.decision, l.allowed) = (Some(d.id.clone()), true);
+        }
+    }
     let mut reasons: Vec<Reason> = loose
         .iter()
         .map(|l| {
             let d = if l.detail.is_empty() { String::new() } else { format!(" ({})", l.detail) };
-            block(EXIT_LOOSENED, "-", format!("rubric {} -> {}: {} {}{d}", base_rubric.name, head_rubric.name, l.dimension, l.what))
+            let what = format!("rubric {} -> {}: {} {}{d}", base_rubric.name, head_rubric.name, l.dimension, l.what);
+            match &l.decision {
+                Some(id) => warn(EXIT_LOOSENED, "-", format!("{what}, allowed by decision {id}")),
+                None => block(EXIT_LOOSENED, "-", what),
+            }
         })
         .collect();
     let mut pairs = vec![];
@@ -305,7 +324,7 @@ mod tests {
     fn the_same_scores_pass() {
         let r = rubric("r", "5", ROWS);
         let a = run(&[("home", "layout", Some(8.0)), ("home", "copy", Some(6.0))]);
-        let g = gate_runs(&r, &r, &[&a], &[&a], noise::DEFAULT_CAP).unwrap();
+        let g = gate_runs(&r, &r, &[&a], &[&a], noise::DEFAULT_CAP, &[]).unwrap();
         assert_eq!((g.exit, g.reasons.len()), (0, 0));
         assert_eq!(g.pairs[0].1.score, Some(0.7));
     }
@@ -315,7 +334,7 @@ mod tests {
         let r = rubric("r", "5", ROWS);
         let a = run(&[("home", "layout", Some(8.0)), ("home", "copy", Some(6.0))]);
         let b = run(&[("home", "layout", Some(7.5)), ("home", "copy", Some(6.0))]);
-        let g = gate_runs(&r, &r, &[&a], &[&b], noise::DEFAULT_CAP).unwrap();
+        let g = gate_runs(&r, &r, &[&a], &[&b], noise::DEFAULT_CAP, &[]).unwrap();
         assert_eq!(g.exit, EXIT_SCORE_DROP);
         assert!(g.reasons[0].what.contains("score 0.7 -> 0.675, beyond noise ±0"), "{:?}", g.reasons);
     }
@@ -329,7 +348,7 @@ mod tests {
             run(&[("home", "layout", Some(7.0)), ("home", "copy", Some(6.0))]),
         );
         let small = run(&[("home", "layout", Some(7.0)), ("home", "copy", Some(6.0))]);
-        let g = gate_runs(&r, &r, &[&a1, &a2], &[&small], noise::DEFAULT_CAP).unwrap();
+        let g = gate_runs(&r, &r, &[&a1, &a2], &[&small], noise::DEFAULT_CAP, &[]).unwrap();
         assert_eq!(g.pairs[0].1.band, 0.05);
         assert_eq!(g.exit, 0, "{:?}", g.reasons);
         // a head that drops 2 points and brings its own wild repeats is still judged by the base's band
@@ -337,7 +356,7 @@ mod tests {
             run(&[("home", "layout", Some(5.5)), ("home", "copy", Some(6.0))]),
             run(&[("home", "layout", Some(9.5)), ("home", "copy", Some(2.0))]),
         );
-        let g = gate_runs(&r, &r, &[&a1, &a2], &[&h1, &h2], noise::DEFAULT_CAP).unwrap();
+        let g = gate_runs(&r, &r, &[&a1, &a2], &[&h1, &h2], noise::DEFAULT_CAP, &[]).unwrap();
         assert_eq!(g.exit, EXIT_SCORE_DROP, "{:?}", g.reasons);
     }
 
@@ -346,7 +365,7 @@ mod tests {
         let r = rubric("r", "7", ROWS);
         let a = run(&[("home", "layout", Some(8.0)), ("home", "copy", Some(6.0))]);
         let b = run(&[("home", "layout", Some(6.0)), ("home", "copy", Some(9.0))]);
-        let g = gate_runs(&r, &r, &[&a], &[&b], noise::DEFAULT_CAP).unwrap();
+        let g = gate_runs(&r, &r, &[&a], &[&b], noise::DEFAULT_CAP, &[]).unwrap();
         // the mean rose (0.7 -> 0.75), yet layout fell under its target
         assert_eq!(codes(&g), [(EXIT_UNIT_FELL, "block")]);
         assert_eq!(g.exit, EXIT_UNIT_FELL);
@@ -358,7 +377,7 @@ mod tests {
         let a = run(&[("home", "layout", Some(8.0)), ("home", "copy", Some(2.0))]);
         // the weak cell is skipped: the mean of what is left rose
         let b = run(&[("home", "layout", Some(8.0))]);
-        let g = gate_runs(&r, &r, &[&a], &[&b], noise::DEFAULT_CAP).unwrap();
+        let g = gate_runs(&r, &r, &[&a], &[&b], noise::DEFAULT_CAP, &[]).unwrap();
         assert_eq!(g.exit, EXIT_COVERAGE_DROP);
         assert!(g.reasons.iter().any(|x| x.what == "home/copy was measured on the base and is not on the head"), "{:?}", g.reasons);
         assert!(g.reasons.iter().any(|x| x.what == "coverage 2/2 -> 1/2"), "{:?}", g.reasons);
@@ -371,7 +390,7 @@ mod tests {
         let head = rubric("r-v2", "5", "| layout | d | t | | * |\n");
         let a = run(&[("home", "layout", Some(8.0)), ("home", "copy", Some(8.0))]);
         let b = run(&[("home", "layout", Some(6.0))]);
-        let g = gate_runs(&base, &head, &[&a], &[&b], noise::DEFAULT_CAP).unwrap();
+        let g = gate_runs(&base, &head, &[&a], &[&b], noise::DEFAULT_CAP, &[]).unwrap();
         assert_eq!(g.exit, EXIT_LOOSENED);
         let whats: Vec<String> = g.loosenings.iter().map(|l| format!("{} {}", l.dimension, l.what)).collect();
         assert_eq!(whats, ["layout target-lowered", "copy removed"]);
@@ -384,11 +403,35 @@ mod tests {
     }
 
     #[test]
+    fn a_decision_bound_to_the_head_snapshot_allows_the_loosening_and_never_a_drop() {
+        let base = rubric("r", "7", ROWS);
+        let head = rubric("r-v2", "5", ROWS);
+        let a = run(&[("home", "layout", Some(8.0)), ("home", "copy", Some(8.0))]);
+        let dec = |to_sha: &str| {
+            Decision::from_value(&serde_json::json!({"schema": "decision/1", "id": "d-1", "rule": "r", "action": "loosen", "why": "w",
+                "decided_by": "m", "decided_at": "2026-12-10", "to": "r-v2", "to_sha256": to_sha}))
+            .unwrap()
+        };
+        // no decision: the lowered targets block by themselves
+        assert_eq!(gate_runs(&base, &head, &[&a], &[&a], noise::DEFAULT_CAP, &[]).unwrap().exit, EXIT_LOOSENED);
+        // a decision for another snapshot of r-v2 allows nothing
+        assert_eq!(gate_runs(&base, &head, &[&a], &[&a], noise::DEFAULT_CAP, &[dec("ff")]).unwrap().exit, EXIT_LOOSENED);
+        // bound to the sha256 the head runs pinned (empty in these fixtures): a warning, exit 0
+        let g = gate_runs(&base, &head, &[&a], &[&a], noise::DEFAULT_CAP, &[dec("")]).unwrap();
+        assert_eq!(g.exit, 0, "{:?}", g.reasons);
+        assert!(g.loosenings.iter().all(|l| l.allowed && l.decision.as_deref() == Some("d-1")));
+        assert!(g.reasons.iter().all(|r| r.level == "warn" && r.what.ends_with("allowed by decision d-1")), "{:?}", g.reasons);
+        // the decision approves the rubric, not a fall under the base rubric's target in the same round
+        let b = run(&[("home", "layout", Some(6.0)), ("home", "copy", Some(8.0))]);
+        assert_eq!(gate_runs(&base, &head, &[&a], &[&b], noise::DEFAULT_CAP, &[dec("")]).unwrap().exit, EXIT_UNIT_FELL);
+    }
+
+    #[test]
     fn a_stricter_head_rubric_is_not_a_loosening() {
         let base = rubric("r", "5", ROWS);
         let head = rubric("r-v2", "6", &format!("{ROWS}| speed | d | t | | * |\n"));
         let a = run(&[("home", "layout", Some(8.0)), ("home", "copy", Some(8.0))]);
-        let g = gate_runs(&base, &head, &[&a], &[&a], noise::DEFAULT_CAP).unwrap();
+        let g = gate_runs(&base, &head, &[&a], &[&a], noise::DEFAULT_CAP, &[]).unwrap();
         assert!(g.loosenings.is_empty());
         assert_eq!(g.exit, 0, "{:?}", g.reasons);
     }
@@ -410,9 +453,9 @@ mod tests {
         let r = rubric("r", "5", ROWS);
         let a = run(&[("home", "layout", Some(8.0))]);
         let empty = run(&[("home", "layout", None)]);
-        let e = gate_runs(&r, &r, &[&a], &[&empty], noise::DEFAULT_CAP).unwrap_err();
+        let e = gate_runs(&r, &r, &[&a], &[&empty], noise::DEFAULT_CAP, &[]).unwrap_err();
         assert!(e.contains("zero is refused"), "{e}");
-        assert!(gate_runs(&r, &r, &[], &[&a], noise::DEFAULT_CAP).is_err());
+        assert!(gate_runs(&r, &r, &[], &[&a], noise::DEFAULT_CAP, &[]).is_err());
     }
 
     #[test]

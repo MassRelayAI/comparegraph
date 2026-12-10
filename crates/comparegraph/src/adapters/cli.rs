@@ -1041,6 +1041,9 @@ pub enum ReviewsCmd {
         /// check everything, resolve every reference, write nothing
         #[arg(long = "dry-run")]
         dry_run: bool,
+        /// replace emails, phone numbers and long digit runs in notes and finding titles with hashed placeholders (default: refuse the run)
+        #[arg(long)]
+        redact: bool,
     },
     /// Recorded runs
     Runs {
@@ -1114,6 +1117,162 @@ pub enum ReviewsCmd {
         rubric: Option<String>,
         #[arg(long)]
         run: Option<String>,
+    },
+    /// What to fix to raise the lowest dimension: the dimension furthest under its target in the latest round, its cells below target with the juror's notes, and its findings that are not fixed
+    Next {
+        #[arg(long)]
+        rubric: Option<String>,
+        #[arg(long)]
+        run: Option<String>,
+        #[arg(long)]
+        limit: Option<usize>,
+    },
+    /// The regression gate between rounds: refuses a drop beyond the base's noise (exit 11), a cell fallen under its target (10), a cell no longer scored (12), a loosened rubric no logged decision allows (13). Several runs on a side are repeats; their spread is the noise
+    Gate {
+        /// a base run id (repeatable: repeats of one scoring)
+        #[arg(long, required = true)]
+        base: Vec<String>,
+        /// a head run id (repeatable)
+        #[arg(long, required = true)]
+        head: Vec<String>,
+        /// the most noise one cell may carry, as a fraction of the scale (default 0.5)
+        #[arg(long = "noise-cap")]
+        noise_cap: Option<f64>,
+        /// report and exit 0 even when the gate would refuse
+        #[arg(long)]
+        advisory: bool,
+    },
+    /// Every round per rubric and repo: mean, change, cells below target, findings not fixed
+    Index {
+        #[arg(long)]
+        rubric: Option<String>,
+        #[arg(long)]
+        limit: Option<usize>,
+        /// print a markdown table instead of the JSON answer
+        #[arg(long)]
+        markdown: bool,
+    },
+    /// Executable rules (`rule/1`): `rules selftest`, `rules eval`, `rules draft`, `rules accept`
+    Rules {
+        #[command(subcommand)]
+        what: ReviewRulesCmd,
+    },
+    /// Record a decision (`decision/1`), the one way to loosen a rubric or a rule: `decision add`
+    Decision {
+        #[command(subcommand)]
+        what: ReviewDecisionCmd,
+    },
+    /// The decisions on file, each with whether the gate honours it (its digest is in the action log)
+    Decisions,
+    /// Feedback (`feedback/1`) that becomes rules: `feedback add`, `feedback list`
+    Feedback {
+        #[command(subcommand)]
+        what: ReviewFeedbackCmd,
+    },
+    /// Every file of a git repository against the deny-list of hashed words, machine paths and real emails (exit 1 on a hit; never prints the word)
+    PrivacyCheck {
+        /// the repository (default: --root)
+        #[arg(long)]
+        path: Option<PathBuf>,
+        /// print the sha256 of a word for `.privacy-denylist` and exit
+        #[arg(long)]
+        hash: Option<String>,
+    },
+}
+#[derive(Subcommand)]
+pub enum ReviewRulesCmd {
+    /// Every active rule against its red and its green fixture: a rule that does not fail red and pass green is broken (exit 1)
+    Selftest {
+        /// the folder holding `rules/` and `fixtures/`
+        #[arg(long)]
+        rules: PathBuf,
+    },
+    /// Every active rule over one `{"facts": {...}}` file, after the self-test. Exit 10 when a blocking rule fails
+    Eval {
+        #[arg(long)]
+        rules: PathBuf,
+        #[arg(long)]
+        facts: PathBuf,
+    },
+    /// A `rule/1` skeleton for a feedback record (printed, not written), and a `rule-drafted` event on it
+    Draft {
+        #[arg(long)]
+        feedback: String,
+        /// the rule id, `<family>.<name>`
+        #[arg(long)]
+        rule: String,
+        /// the screen, module or team that answers for the rule
+        #[arg(long)]
+        owner: String,
+        #[arg(long)]
+        by: String,
+    },
+    /// Accept a rule, red first: its self-test fails red and passes green, it is red on the product's facts today, and a looser new version needs a decision. Writes `rules/<id>.json`
+    Accept {
+        file: PathBuf,
+        /// the folder holding `rules/` and `fixtures/`
+        #[arg(long)]
+        rules: PathBuf,
+        /// `{"facts": {...}}` of the product today
+        #[arg(long)]
+        facts: PathBuf,
+        #[arg(long)]
+        by: String,
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+    },
+}
+#[derive(Subcommand)]
+pub enum ReviewDecisionCmd {
+    /// Record a decision: who (--by), why, and what it loosens: a rubric (--rule BASE --to HEAD [--dimension D]..) or a rule (--rule ID --from-version N --to-version M)
+    Add {
+        #[arg(long)]
+        id: String,
+        /// the base rubric, or the rule id
+        #[arg(long)]
+        rule: String,
+        /// loosen | retire | promote
+        #[arg(long, default_value = "loosen")]
+        action: String,
+        #[arg(long)]
+        why: String,
+        /// who decided (written to the decision and the action log)
+        #[arg(long)]
+        by: String,
+        /// the head rubric the loosening is allowed into (pinned by its sha256)
+        #[arg(long)]
+        to: Option<String>,
+        /// only these dimensions (repeatable; `*` = the scale)
+        #[arg(long = "dimension")]
+        dimension: Vec<String>,
+        #[arg(long = "from-version")]
+        from_version: Option<u32>,
+        #[arg(long = "to-version")]
+        to_version: Option<u32>,
+        /// YYYY-MM-DD (default: today, UTC)
+        #[arg(long)]
+        date: Option<String>,
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+    },
+}
+#[derive(Subcommand)]
+pub enum ReviewFeedbackCmd {
+    /// Store `feedback/1` records (JSON lines or an array). A record holding an email or a phone number refuses the batch unless --redact
+    Add {
+        file: PathBuf,
+        #[arg(long)]
+        by: String,
+        #[arg(long)]
+        redact: bool,
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+    },
+    /// The records with their status now and their trail
+    List {
+        /// only records not fixed, closed or declined
+        #[arg(long)]
+        open: bool,
     },
 }
 #[derive(Subcommand)]
@@ -1234,6 +1393,18 @@ fn verb_of(c: &Cmd) -> &'static str {
             ReviewsCmd::Findings { .. } => "reviews-findings",
             ReviewsCmd::Trend { .. } => "reviews-trend",
             ReviewsCmd::Export { .. } => "reviews-export",
+            ReviewsCmd::Next { .. } => "reviews-next",
+            ReviewsCmd::Gate { .. } => "reviews-gate",
+            ReviewsCmd::Index { .. } => "reviews-index",
+            ReviewsCmd::Rules { what: ReviewRulesCmd::Selftest { .. } } => "reviews-rules-selftest",
+            ReviewsCmd::Rules { what: ReviewRulesCmd::Eval { .. } } => "reviews-rules-eval",
+            ReviewsCmd::Rules { what: ReviewRulesCmd::Draft { .. } } => "reviews-rules-draft",
+            ReviewsCmd::Rules { what: ReviewRulesCmd::Accept { .. } } => "reviews-rules-accept",
+            ReviewsCmd::Decision { .. } => "reviews-decision-add",
+            ReviewsCmd::Decisions => "reviews-decisions",
+            ReviewsCmd::Feedback { what: ReviewFeedbackCmd::Add { .. } } => "reviews-feedback-add",
+            ReviewsCmd::Feedback { what: ReviewFeedbackCmd::List { .. } } => "reviews-feedback-list",
+            ReviewsCmd::PrivacyCheck { .. } => "reviews-privacy-check",
         },
         Cmd::Ui { what, .. } => match what {
             UiCmd::Products => "ui-products",
@@ -1311,6 +1482,12 @@ pub fn run() -> i32 {
         emit(&doctor_brief(&cli.root, bin.as_deref()), false);
         return 0;
     }
+    if let Cmd::Reviews { reviews_root, what: ReviewsCmd::Index { rubric, limit, markdown: true } } = &cli.cmd {
+        if let Ok(v) = comparegraph_score::improve::index(&cli.root, reviews_root.as_deref(), rubric.as_deref(), *limit) {
+            emit(&comparegraph_score::improve::index_markdown(&v), false);
+            return 0;
+        }
+    }
     let env = envelope_for(&cli);
     if cli.pretty {
         let v: serde_json::Value = serde_json::from_str(&env.to_json()).unwrap();
@@ -1318,10 +1495,14 @@ pub fn run() -> i32 {
     } else {
         emit(&env.to_json(), true);
     }
-    if env.ok {
-        0
-    } else {
-        1
+    if !env.ok {
+        return 1;
+    }
+    // the scoring gates exit with the code their answer names (comparegraph-score decides it for both binaries)
+    match &cli.cmd {
+        Cmd::Reviews { what: ReviewsCmd::Gate { advisory: true, .. }, .. } => 0,
+        Cmd::Reviews { what: ReviewsCmd::Gate { .. } | ReviewsCmd::Rules { .. } | ReviewsCmd::PrivacyCheck { .. }, .. } => comparegraph_score::improve::exit_code(&env.data),
+        _ => 0,
     }
 }
 
@@ -1512,7 +1693,7 @@ pub fn envelope_for(cli: &Cli) -> Envelope {
                     | Cmd::Ui { what: UiCmd::Diff { .. } | UiCmd::Matrix { .. } | UiCmd::NavDiff { .. } | UiCmd::NetDiff { .. } | UiCmd::GraphDiff { .. } | UiCmd::Verify { .. } | UiCmd::StructureDiff { .. }, .. }
             ) {
                 "derived"
-            } else if matches!(cli.cmd, Cmd::Scorecard { .. }) || matches!(cli.cmd, Cmd::Reviews { what: ReviewsCmd::Import { .. } | ReviewsCmd::Runs { .. } | ReviewsCmd::Show { .. } | ReviewsCmd::Gap { .. } | ReviewsCmd::Check { .. } | ReviewsCmd::Findings { .. } | ReviewsCmd::Trend { .. }, .. }) {
+            } else if matches!(cli.cmd, Cmd::Scorecard { .. }) || matches!(cli.cmd, Cmd::Reviews { what: ReviewsCmd::Import { .. } | ReviewsCmd::Runs { .. } | ReviewsCmd::Show { .. } | ReviewsCmd::Gap { .. } | ReviewsCmd::Check { .. } | ReviewsCmd::Findings { .. } | ReviewsCmd::Trend { .. } | ReviewsCmd::Next { .. } | ReviewsCmd::Gate { .. } | ReviewsCmd::Index { .. }, .. }) {
                 "inferred"
             } else if matches!(cli.cmd, Cmd::Claim { .. }) {
                 match v["confidence"].as_str() {
@@ -2211,11 +2392,12 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
         }
         Cmd::Reviews { reviews_root, what } => {
             use crate::application::reviews as rw;
+            use comparegraph_score as sc;
             let rr = reviews_root.as_deref();
             match what {
                 ReviewsCmd::Rubric { what: RubricCmd::Add { file, by, dry_run } } => rw::rubric_add(&cli.root, rr, file, by, *dry_run)?,
                 ReviewsCmd::Rubrics => rw::rubrics(&cli.root, rr)?,
-                ReviewsCmd::Import { file, rubric, repo, by, sha, juror, model, kind, round, date, evidence_base, alias, supersedes, findings, ui_root, dry_run } => rw::import(
+                ReviewsCmd::Import { file, rubric, repo, by, sha, juror, model, kind, round, date, evidence_base, alias, supersedes, findings, ui_root, dry_run, redact } => rw::import(
                     &cli.root,
                     rr,
                     &rw::ImportOpts {
@@ -2235,6 +2417,7 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
                         findings: findings.as_deref(),
                         ui_root: ui_root.as_deref(),
                         dry_run: *dry_run,
+                        redact: *redact,
                     },
                 )?,
                 ReviewsCmd::Runs { rubric, repo, limit } => rw::runs(&cli.root, rr, rubric.as_deref(), repo.as_deref(), *limit)?,
@@ -2244,6 +2427,25 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
                 ReviewsCmd::Findings { rubric, run, open, limit } => crate::application::reviews_more::findings(&cli.root, rr, rubric.as_deref(), run.as_deref(), *open, *limit)?,
                 ReviewsCmd::Trend { rubric, item, dimension, limit } => crate::application::reviews_more::trend(&cli.root, rr, rubric.as_deref(), item.as_deref(), dimension.as_deref(), *limit)?,
                 ReviewsCmd::Export { format, out, rubric, run } => crate::application::reviews_more::export(&cli.root, rr, format, out, rubric.as_deref(), run.as_deref())?,
+                // the scoring verbs scoregraph also exposes: the same comparegraph-score calls, argument for argument
+                ReviewsCmd::Next { rubric, run, limit } => sc::improve::next(&cli.root, rr, rubric.as_deref(), run.as_deref(), *limit)?,
+                ReviewsCmd::Gate { base, head, noise_cap, .. } => sc::improve::gate(&cli.root, rr, base, head, *noise_cap)?,
+                ReviewsCmd::Index { rubric, limit, .. } => sc::improve::index(&cli.root, rr, rubric.as_deref(), *limit)?,
+                ReviewsCmd::Rules { what: ReviewRulesCmd::Selftest { rules } } => sc::improve::rules_selftest(rules)?,
+                ReviewsCmd::Rules { what: ReviewRulesCmd::Eval { rules, facts } } => sc::improve::rules_eval(rules, facts)?,
+                ReviewsCmd::Rules { what: ReviewRulesCmd::Draft { feedback, rule, owner, by } } => sc::feedback::draft(&cli.root, rr, feedback, rule, owner, by)?,
+                ReviewsCmd::Rules { what: ReviewRulesCmd::Accept { file, rules, facts, by, dry_run } } => {
+                    sc::feedback::accept(&cli.root, rr, &sc::feedback::AcceptOpts { file, rules, facts, by, dry_run: *dry_run })?
+                }
+                ReviewsCmd::Decision { what: ReviewDecisionCmd::Add { id, rule, action, why, by, to, dimension, from_version, to_version, date, dry_run } } => sc::decision::add(
+                    &cli.root,
+                    rr,
+                    &sc::decision::AddOpts { id, rule, action, why, by, to: to.as_deref(), dimensions: dimension, from_version: *from_version, to_version: *to_version, date: date.as_deref(), dry_run: *dry_run },
+                )?,
+                ReviewsCmd::Decisions => sc::decision::list(&cli.root, rr)?,
+                ReviewsCmd::Feedback { what: ReviewFeedbackCmd::Add { file, by, redact, dry_run } } => sc::feedback::add(&cli.root, rr, file, by, *redact, *dry_run)?,
+                ReviewsCmd::Feedback { what: ReviewFeedbackCmd::List { open } } => sc::feedback::list(&cli.root, rr, *open)?,
+                ReviewsCmd::PrivacyCheck { path, hash } => sc::privacy::check_answer(path.as_deref().unwrap_or(&cli.root), hash.as_deref()).map_err(AppError::InvalidArguments)?,
             }
         }
         Cmd::Scorecard { registry, repo, surface, features, reviews_root, limit, lifecycle } => crate::application::scorecard::scorecard(

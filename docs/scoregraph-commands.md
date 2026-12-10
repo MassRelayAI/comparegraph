@@ -4,7 +4,8 @@
 
 Every verb prints one JSON envelope (`ok`, `verb`, `data`, `evidence`, `error`) on stdout. Global flags: `--root DIR` (the workspace, default `.`) and
 `--reviews-root DIR` (default `<root>/reviews`). Exit codes: 0 ok; 1 an error or a refused `gap --gate enforce` or self-test; `gate` and `rules eval`
-exit 10 (fell under target / a blocking rule fails), 11 (a drop beyond noise), 12 (coverage dropped), 13 (the rubric was loosened).
+exit 10 (fell under target / a blocking rule fails), 11 (a drop beyond noise), 12 (coverage dropped), 13 (the rubric was loosened with no logged
+decision that allows it); `privacy-check` exits 1 on a hit. Personal data (an email, a phone number, a long digit run) refuses a write unless `--redact`.
 
 ## `scoregraph repo add`
 
@@ -130,6 +131,9 @@ Options:
 
       --dry-run
           check everything, resolve every reference, write nothing
+
+      --redact
+          replace emails, phone numbers and long digit runs in notes and finding titles with hashed placeholders (default: refuse the run)
 
   -h, --help
           Print help
@@ -274,7 +278,7 @@ Options:
 ## `scoregraph gate`
 
 ```text
-The regression gate between rounds: refuses a drop beyond the base's noise (exit 11), a cell fallen under its target (10), a cell no longer scored (12), a loosened rubric (13). Several runs on a side are repeats; their spread is the noise
+The regression gate between rounds: refuses a drop beyond the base's noise (exit 11), a cell fallen under its target (10), a cell no longer scored (12), a loosened rubric no logged decision allows (13). Several runs on a side are repeats; their spread is the noise
 
 Usage: scoregraph gate [OPTIONS] --base <BASE> --head <HEAD>
 
@@ -387,6 +391,175 @@ Options:
 
       --facts <FACTS>
           
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph rules draft`
+
+```text
+A `rule/1` skeleton for a feedback record (printed, not written), and a `rule-drafted` event on it
+
+Usage: scoregraph rules draft --feedback <FEEDBACK> --rule <RULE> --owner <OWNER> --by <BY>
+
+Options:
+      --feedback <FEEDBACK>
+          
+
+      --rule <RULE>
+          the rule id, `<family>.<name>`
+
+      --owner <OWNER>
+          the screen, module or team that answers for the rule
+
+      --by <BY>
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph rules accept`
+
+```text
+Accept a rule, red first: its self-test fails red and passes green, it is red on the product's facts today, and a looser new version needs a decision. Writes `rules/<id>.json`
+
+Usage: scoregraph rules accept [OPTIONS] --rules <RULES> --facts <FACTS> --by <BY> <FILE>
+
+Arguments:
+  <FILE>
+          
+
+Options:
+      --rules <RULES>
+          the folder holding `rules/` and `fixtures/`
+
+      --facts <FACTS>
+          `{"facts": {...}}` of the product today
+
+      --by <BY>
+          
+
+      --dry-run
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph decision add`
+
+```text
+Record a decision: who (--by), why, and what it loosens: a rubric (--rule BASE --to HEAD [--dimension D]..) or a rule (--rule ID --from-version N --to-version M)
+
+Usage: scoregraph decision add [OPTIONS] --id <ID> --rule <RULE> --why <WHY> --by <BY>
+
+Options:
+      --id <ID>
+          
+
+      --rule <RULE>
+          the base rubric, or the rule id
+
+      --action <ACTION>
+          loosen | retire | promote
+          
+          [default: loosen]
+
+      --why <WHY>
+          
+
+      --by <BY>
+          who decided (written to the decision and the action log)
+
+      --to <TO>
+          the head rubric the loosening is allowed into (pinned by its sha256)
+
+      --dimension <DIMENSION>
+          only these dimensions (repeatable; `*` = the scale)
+
+      --from-version <FROM_VERSION>
+          
+
+      --to-version <TO_VERSION>
+          
+
+      --date <DATE>
+          YYYY-MM-DD (default: today, UTC)
+
+      --dry-run
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph decisions`
+
+```text
+The decisions on file, each with whether the gate honours it (its digest is in the action log)
+
+Usage: scoregraph decisions
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `scoregraph feedback add`
+
+```text
+Store `feedback/1` records (JSON lines or an array). A record holding an email or a phone number refuses the batch unless --redact
+
+Usage: scoregraph feedback add [OPTIONS] --by <BY> <FILE>
+
+Arguments:
+  <FILE>
+          
+
+Options:
+      --by <BY>
+          
+
+      --redact
+          
+
+      --dry-run
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph feedback list`
+
+```text
+The records with their status now and their trail
+
+Usage: scoregraph feedback list [OPTIONS]
+
+Options:
+      --open
+          only records not fixed, closed or declined
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph privacy-check`
+
+```text
+Every file of a git repository against the deny-list of hashed words, machine paths and real emails (exit 1 on a hit; never prints the word)
+
+Usage: scoregraph privacy-check [OPTIONS]
+
+Options:
+      --path <PATH>
+          the repository (default: --root)
+
+      --hash <HASH>
+          print the sha256 of a word for `.privacy-denylist` and exit
 
   -h, --help
           Print help

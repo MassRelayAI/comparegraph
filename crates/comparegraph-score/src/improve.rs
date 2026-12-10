@@ -1,7 +1,7 @@
 //! The loop that raises a score, over the review files: register what is scored (`repo`), what to fix next (`next`), the
 //! regression gate between rounds (`regress`), and the index of every round (`index`). Same rules as `reviews.rs`: the
 //! engine records and checks, it never produces a score. Used by the `scoregraph` binary; nothing here reads a claim.
-use crate::regress;
+use crate::{decision, regress, rule};
 use crate::review::{self as rv, Rubric, Run};
 use crate::reviews::{bad, folder, juror_limit, limit_of, list_runs, load_by_id, load_rubric, num, num_mean, rubric_for, truncated, Loaded};
 use comparegraph_core::error::{AppError, Result};
@@ -164,13 +164,44 @@ pub fn gate(root: &Path, reviews_root: Option<&Path>, base: &[String], head: &[S
         return Err(bad(format!("base scores {} and head scores {}; a gate compares one repo with itself", b[0].run.repo, h[0].run.repo)));
     }
     let (bruns, hruns): (Vec<&Run>, Vec<&Run>) = (b.iter().map(|l| &l.run).collect(), h.iter().map(|l| &l.run).collect());
-    let rep = regress::gate_runs(&br, &hr, &bruns, &hruns, cap).map_err(AppError::CheckFailed)?;
+    // only a decision whose digest is in the action log can allow a loosening (decision.rs)
+    let (decisions, unhonoured) = if br == hr { (vec![], vec![]) } else { decision::honoured(root, &dir)? };
+    let rep = regress::gate_runs(&br, &hr, &bruns, &hruns, cap, &decisions).map_err(AppError::CheckFailed)?;
     let pairs: Vec<Value> = rep.pairs.iter().map(|(under, tb, th)| json!({ "under": under, "base": tb, "head": th })).collect();
+    let mut lims = vec![juror_limit()];
+    lims.extend(decision::unhonoured_limit(&unhonoured));
     Ok(json!({
         "base": base, "head": head, "base_rubric": rep.base_rubric, "head_rubric": rep.head_rubric, "noise_cap": cap,
         "pairs": pairs, "loosenings": rep.loosenings, "reasons": rep.reasons, "exit": rep.exit, "would_fail": rep.exit != 0,
-        "limitation_items": [juror_limit()],
+        "limitation_items": lims,
     }))
+}
+
+/// The exit code an answer asks for: its `exit` field (the gates, `rules eval`, `privacy-check`), else 0. Both binaries
+/// read it here, so a verb exits the same way under either.
+pub fn exit_code(v: &Value) -> i32 {
+    v["exit"].as_i64().map_or(0, |e| e as i32)
+}
+
+/// `rules selftest --rules DIR`: every active rule against its red and its green fixture; a broken rule refuses.
+pub fn rules_selftest(rules: &Path) -> Result<Value> {
+    let loaded = rule::load_dir(rules).map_err(AppError::InvalidArguments)?;
+    let tests = rule::self_test(&loaded);
+    rule::require_self_test(&loaded).map_err(AppError::CheckFailed)?;
+    Ok(json!({ "rules": tests.len(), "items": tests }))
+}
+
+/// `rules eval --rules DIR --facts FILE`: every active rule over one fact set, after the self-test. `exit` 10 when a
+/// blocking rule fails or is partial.
+pub fn rules_eval(rules: &Path, facts: &Path) -> Result<Value> {
+    let loaded = rule::load_dir(rules).map_err(AppError::InvalidArguments)?;
+    let text = std::fs::read_to_string(facts).map_err(|e| AppError::Io(facts.to_path_buf(), e))?;
+    let f = rule::facts_of(&text, &facts.display().to_string()).map_err(AppError::InvalidArguments)?;
+    let out = rule::evaluate(&loaded, &f).map_err(AppError::CheckFailed)?;
+    let blocked = out.iter().any(|e| e.mode == rule::Mode::Blocking && matches!(e.outcome, rule::Outcome::Fail | rule::Outcome::Partial));
+    let count = |o: rule::Outcome| out.iter().filter(|e| e.outcome == o).count();
+    Ok(json!({ "items": out, "pass": count(rule::Outcome::Pass), "partial": count(rule::Outcome::Partial), "fail": count(rule::Outcome::Fail),
+        "unmeasured": count(rule::Outcome::Unmeasured), "would_fail": blocked, "exit": if blocked { regress::EXIT_UNIT_FELL } else { 0 } }))
 }
 
 /// `index [--rubric R]`: every run in date and round order per rubric and repo, with its mean, the cells below target,

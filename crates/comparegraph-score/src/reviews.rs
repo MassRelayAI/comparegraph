@@ -692,6 +692,45 @@ pub struct ImportOpts<'a> {
     pub findings: Option<&'a Path>,
     pub ui_root: Option<&'a Path>,
     pub dry_run: bool,
+    /// replace personal data in notes, finding titles and the model with hashed placeholders instead of refusing the run
+    pub redact: bool,
+}
+
+/// The free-text fields of a run that hold personal data: `(field, classes)`, never the values.
+pub fn pii_in(run: &Run) -> Vec<(String, Vec<&'static str>)> {
+    let mut fields: Vec<(String, &str)> = vec![("juror".into(), run.juror.as_str()), ("model".into(), run.model.as_str())];
+    fields.extend(run.cells.iter().map(|c| (format!("{}/{} note", c.item, c.dimension), c.note.as_str())));
+    fields.extend(run.findings.iter().map(|f| (format!("finding {} title", f.id), f.title.as_str())));
+    crate::privacy::hits(fields)
+}
+
+/// No personal data reaches a run file (privacy.rs): an email, a phone number or a long digit run in a cell's note, a
+/// finding's title, the model or the juror refuses the import; with `--redact` the first three become hashed placeholders
+/// (the juror never is: it names the run).
+fn keep_private(run: &mut Run, red: Option<&mut crate::privacy::Redactor>) -> Result<()> {
+    let found = pii_in(run);
+    if found.is_empty() {
+        return Ok(());
+    }
+    let juror = found.iter().any(|(f, _)| f == "juror");
+    match red {
+        Some(r) if !juror => {
+            run.model = r.text(&run.model);
+            for c in &mut run.cells {
+                c.note = r.text(&c.note);
+            }
+            for f in &mut run.findings {
+                f.title = r.text(&f.title);
+            }
+            Ok(())
+        }
+        _ => Err(AppError::structured(
+            "check_failed",
+            crate::privacy::refusal(&format!("run {}", run.id), &found),
+            Some(if juror { "name the juror by a handle: the juror is part of the run id" } else { "take it out of the file, or import with --redact (hashed placeholders)" }.into()),
+            Some(json!({ "fields": found.iter().map(|(f, c)| json!({ "field": f, "classes": c })).collect::<Vec<_>>() })),
+        )),
+    }
 }
 
 pub fn run_path(dir: &Path, id: &str) -> PathBuf {
@@ -906,6 +945,7 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
         groups.entry(j).or_default().push(row);
     }
     let mut planned: Vec<Planned> = vec![];
+    let mut redactor = o.redact.then(crate::privacy::Redactor::from_env);
     for (juror, grows) in &groups {
         // one commit per run
         let mut raw: BTreeSet<String> = grows
@@ -975,7 +1015,7 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
                 )));
             }
         }
-        let run = Run {
+        let mut run = Run {
             schema: rv::RUN_SCHEMA.into(),
             id: id.clone(),
             rubric: Pin {
@@ -996,6 +1036,7 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
             cells,
             findings,
         };
+        keep_private(&mut run, redactor.as_mut())?;
         let out = format!("{}\n", serde_json::to_string_pretty(&run).unwrap()).into_bytes();
         let path = run_path(&dir, &id);
         let sha256 = sha256_hex(&out);
@@ -1072,10 +1113,14 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
                     "cells": c.cells, "scored": c.scored, "na": c.na, "missing": c.missing, "incomplete": c.missing > 0, "refs": refs_json(&c), "unresolved": unres })
         })
         .collect();
-    Ok(json!({
+    let mut answer = json!({
         "dry_run": o.dry_run, "rubric": { "name": rubric.name, "sha256": rubric_sha }, "repo": o.repo, "runs": runs,
         "refs": refs_json(&total), "limitation_items": [juror_limit()],
-    }))
+    });
+    if let Some(r) = &redactor {
+        answer["redaction"] = r.report();
+    }
+    Ok(answer)
 }
 
 pub fn resolve_commit(clone: &Path, s: &str) -> Result<String> {

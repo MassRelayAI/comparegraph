@@ -110,11 +110,23 @@ records and checks; it never produces a score, and no claim, matrix or relevance
 | `reviews findings` | Findings (`id,item,dimension,severity,status open|fixed|partly|not,title,refs,commit`) with their status per run of the rubric and repo, in date and round order. Also an MCP tool. | `--rubric`, `--run`, `--open`, `--limit` |
 | `reviews trend` | The scored cells over time: one series per rubric, repo, item and dimension with the change first to last. Also an MCP tool. | `--rubric`, `--item`, `--dimension`, `--limit` |
 | `reviews export csv|json|md` | Write the recorded runs into `--out DIR`: `csv` and `md` write what `import` reads (scores, `.findings.csv`, the sidecar), so an export imports back to the same cells; `json` copies the run files. A `|` in a note is written `/` in markdown. CLI only. | `--out` (required), `--rubric`, `--run` |
+| `reviews next` | What to fix to raise the lowest dimension: per rubric and repo, the latest run's dimensions by how far their mean is under target, then the first one's cells below target with the juror's notes and its findings not fixed. Same code as `scoregraph next`. | `--rubric`, `--run`, `--limit` |
+| `reviews gate --base RUN --head RUN` | The regression gate between rounds: exits 10 (a cell that met its target fell under it), 11 (a drop beyond the base's noise band), 12 (a cell no longer scored), 13 (the head rubric loosened the base's: a lower target, a removed dimension, a narrower `applies_to`, another scale) unless a logged decision allows it. Several runs on a side are repeats; only the base's spread is the noise. Same code as `scoregraph gate`. | `--base`, `--head` (repeatable), `--noise-cap`, `--advisory` |
+| `reviews index` | Every round per rubric and repo: mean, change from the round before, cells below target, findings not fixed. | `--rubric`, `--limit`, `--markdown` |
+| `reviews rules selftest|eval|draft|accept` | Executable rules (`rule/1`, ported from scoregraph v0): `selftest` refuses a rule that does not fail its red fixture and pass its green one; `eval --facts FILE` exits 10 when a blocking rule fails; `draft` writes a rule skeleton for a feedback record; `accept FILE` takes a rule into `--rules DIR` only red first: self-test red then green, red on the product's facts today (`--facts`), and a looser new version needs a decision. | `--rules`, `--facts`, `--feedback`, `--rule`, `--owner`, `--by` |
+| `reviews decision add` / `reviews decisions` | `decision/1`: the one recorded way to loosen a rubric (`--rule BASE --to HEAD [--dimension D]`, pinned by the head's sha256) or a rule (`--from-version N --to-version M`). Names who (`--by`) and why; one line in `reviews/decisions.jsonl` and its digest in the action log. The gate honours a decision only when that digest is in an intact log. | `--id`, `--rule`, `--action`, `--why`, `--by`, `--to`, `--dimension`, `--date`, `--dry-run` |
+| `reviews feedback add FILE` / `reviews feedback list` | `feedback/1` records (JSON lines or an array) into `reviews/feedback.jsonl`, each status change a `feedback-event/1` line after them. A record holding an email or a phone number refuses the batch unless `--redact`. | `--by`, `--redact`, `--dry-run`, `--open` |
+| `reviews privacy-check` | Every file of a git repository against `.privacy-denylist` (sha-256 hashes of words, never the words), machine paths and real emails; exits 1 on a hit and never prints the word. `--hash WORD` prints a deny-list line. | `--path`, `--hash` |
 
 A reference resolves by the path as written (`exact`), then under each `--evidence-base`, then through `--alias`, then as the UNIQUE file of that name
 in the tree (`unique_basename`). A name two files carry is `unresolved` with its candidates; it is never guessed. A run is immutable: importing the same
 run id with other bytes is refused, and a correction is a new run (`--round N+1 --supersedes ID`). Answers carry confidence `inferred` and a
 `juror_scores` limitation.
+
+No personal data is written: an email, a phone number or a long digit run in a note, a finding title or the model refuses `import` (`check_failed`,
+naming the fields, never the values) unless `--redact` replaces each with a hashed placeholder (`[email:abcdefgh]`, salted by
+`SCOREGRAPH_REDACT_SALT`); `export` refuses runs that hold any. The scoring verbs answer the same `data` as the `scoregraph` binary
+(`tests/score_parity.rs`).
 
 ## Surface and layer
 

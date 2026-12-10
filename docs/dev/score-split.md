@@ -126,14 +126,35 @@ differs. So the verbs, flags and help text come from clap in the shared code, an
 | a rule with a red and a green fixture; the self-test every run starts with; "looser" measured on probes | `model.rs` (`Rule`, `Outcome`, `FixtureRef`), `ruleset.rs` (`resolve_fixture`, `self_test_rule`, `require_self_test`, `is_looser`) | `rule.rs` | none (a rubric is prose and targets; nothing executable) |
 | the noise band from repeats, capped; root-sum-square over weighted parts; median over repeats | `score.rs` (`score_rule`, family and product bands) | `noise.rs` | none (`reviews gap --baseline` compares exactly) |
 | the gate: a drop beyond the base's noise, a coverage drop, the head judged under the base rules too | `gate.rs` (`compare`, `gate`), `ruleset.rs` (`loosenings`) | `regress.rs` | the per-cell gap gate only; a rubric saved under a new name could lower a target unseen |
+| `decision/1`: the one recorded way to loosen; bound to its rule, action and versions | `model.rs` (`Decision`), `ruleset.rs` (allowed-by), `feedback.rs` (`add_decision`) | `decision.rs` (0.1.6) | none: every loosening blocked with no way through |
+| PII redaction at the edge and the ingest scan; `privacy-check` over a repository | `redact.rs`, `privacy.rs`, `util.rs` (`letter_hash`) | `privacy.rs` (0.1.6) | none |
+| `feedback/1` intake, `rules draft`, red-first `rules accept` | `feedback.rs`, `model.rs` (`Feedback`) | `feedback.rs` (0.1.6) | none |
 
 Already here, so not ported: the append-only hash-chained log (`domain/actionlog.rs`, `governance verify`), pins of every run and
 rubric (`meta`), findings with a stable id and a status trail (`review.rs`), the evidence check at the run's commit.
 
-Left in scoregraph v0 and not ported (the maintainer decides): the `observation/1` and `score/1` formats with family weights and
-the product score, decision records (`decision/1`) that allow a loosening, `feedback/1` intake with red-first `rule accept`, the
-SQLite score ledger with its anchor, PII redaction and the deny-list privacy check, the six input adapters (app-store and Play
-reviews, PostHog, tickets, intake, gatetrain stamps, the CompareGraph CSV export), the JSON Schemas.
+How the 0.1.6 ports differ from v0, each named in its file header: a decision can also loosen a review rubric (bound to the head
+rubric's name and sha256, optionally to some dimensions), and it counts only when its digest is in the hash-chained action log
+(v0's "already on the base ruleset" has no equivalent in a workspace; the log is the trust boundary of the store). Feedback
+records and their status events are lines of `reviews/feedback.jsonl`, each write also an action-log entry. "Red on the product
+today" is judged on a facts file handed to `rules accept` (v0 read stored observations). A digit run glued to a letter or digit
+(a commit sha) is not a phone number.
+
+**Left in scoregraph v0 and not ported, and why.** The six input adapters (app-store and Play reviews, PostHog, tickets, intake,
+gatetrain stamps, the CompareGraph CSV export: about 900 lines) each parse one vendor's export into observations; nothing in this
+workspace reads observations, and each would add a format to keep current with a vendor, so they wait for a user who needs one.
+The SQLite score ledger and its anchor: the action log already chains every write, and a second chained store would be a schema
+change with two heads to keep in step. `observation/1`, `score/1` with family weights and the product score: they need the
+ledger and the adapters. The JSON Schemas: the formats here are checked by their Rust types (`deny_unknown_fields`).
+
+**One code path, two binaries (0.1.6).** `comparegraph reviews next|gate|index|rules ...|decision add|decisions|feedback ...|
+privacy-check` and the `scoregraph` verbs of the same names call the same `comparegraph-score` functions; neither command line
+holds logic beyond parsing and printing, and both take the exit code from the answer's `exit` (`improve::exit_code`).
+`crates/comparegraph/tests/score_parity.rs` sends one fixture through both and requires the same `data`, `ok`, error code and
+exit code, verb by verb. The `scoregraph` command line is a library (`scoregraph::run_args`) so the test runs it in process.
+Measured 2026-12-10 on Linux (`scripts/check-split.sh`): 1,166 tests before, 1,182 after (core 31, score 45, scoregraph 5,
+comparegraph 1,101); the review goldens unchanged; `comparegraph-score` 49 crates and `scoregraph` 65 in `cargo tree -e normal`,
+neither with a tree-sitter grammar. Each new guard was broken once and its test seen red (13 mutations), then restored.
 
 ## 5. Order of work, each step red first where it adds behaviour
 

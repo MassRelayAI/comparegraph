@@ -6,7 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-10
+
 ### Added
+- One scoring code path for both binaries: `comparegraph reviews next|gate|index|rules selftest|rules eval` give the same answers and exit codes as `scoregraph next|gate|index|rules ...` (`tests/score_parity.rs` holds every verb equal).
+- `decision add` / `decisions` (`decision/1`, ported from scoregraph v0): the one recorded way to loosen a rubric or a rule. A decision names who, why and what it binds to (a head rubric by name and sha256, or a rule's versions); the gate honours it only when its digest is in the hash-chained action log, and an allowed loosening warns instead of exiting 13. Both binaries (`comparegraph reviews decision add`).
+- PII redaction (ported from scoregraph v0): an email, a phone number or a long digit run in a note, a finding title, the model or a feedback record refuses the write unless `--redact` (hashed placeholders, salted by `SCOREGRAPH_REDACT_SALT`); `export` refuses runs that hold one; `privacy-check` scans a repository for deny-listed words (stored as hashes), machine paths and real emails.
+- `feedback add|list` and `rules draft|accept` (ported from scoregraph v0): `feedback/1` intake into `reviews/feedback.jsonl`, and a rule accepted only red first: its self-test fails red and passes green, it fails on the product's facts today, and a looser new version needs a decision.
 - `reviews`: record a juror's scored review (rubric, run, score cells with evidence checked at the run's commit) from CSV, and `reviews gap` lists the cells below target. The engine records scores; it never produces one.
 - `reviews check` and more reference kinds (slice 2): every run is re-checked against its pins, rubric hash and the clone (`test:`, `commit:`, `ui:`, `blob:`, `screen:`, `attach:` as well as paths), cells whose cited span changed are listed as `aged_cells`, a sidecar `FILE.review.json` fills the run fields, and a bare file name in evidence prose is no longer taken as a reference.
 - `reviews findings`, `reviews trend` and markdown import (slice 3): findings with a stable id and their status across rounds, scores over time, and a `.md` review (front matter and a table) read like the CSV. Findings marked fixed must name a commit in the run's history.
@@ -181,7 +187,8 @@ The first public release.
 - A name-only call target no longer binds at 1.0 through a shadowed import, a class without the method, a type alias or
   interface, a benchmark or example copy, or another file's data binding.
 
-[Unreleased]: https://github.com/MassRelayAI/comparegraph/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/MassRelayAI/comparegraph/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/MassRelayAI/comparegraph/releases/tag/v0.1.6
 [0.1.5]: https://github.com/MassRelayAI/comparegraph/releases/tag/v0.1.5
 [0.1.4]: https://github.com/MassRelayAI/comparegraph/releases/tag/v0.1.4
 [0.1.3]: https://github.com/MassRelayAI/comparegraph/releases/tag/v0.1.3

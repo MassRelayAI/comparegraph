@@ -439,6 +439,19 @@ pub fn export(
         Some(id) => vec![load_by_id(&dir, id)?],
         None => list_runs(&dir, rubric, None).0,
     };
+    // personal data never leaves in an export (privacy.rs): a run recorded before the scan existed refuses the whole export
+    let held: Vec<Value> = loaded
+        .iter()
+        .flat_map(|l| super::reviews::pii_in(&l.run).into_iter().map(move |(f, c)| json!({ "run": l.run.id, "field": f, "classes": c })))
+        .collect();
+    if !held.is_empty() {
+        return Err(AppError::structured(
+            "check_failed",
+            format!("{} field(s) of the runs hold personal data; nothing was exported", held.len()),
+            Some("record a corrected run (`--supersedes`) imported with --redact, then export".into()),
+            Some(json!({ "fields": held })),
+        ));
+    }
     let (mut files, mut cache, mut lims) = (vec![], HashMap::new(), vec![]);
     for l in &loaded {
         let r = &l.run;
