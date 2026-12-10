@@ -712,6 +712,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "scoregraph"
+version = "0.1.5"
+dependencies = [
+ "clap",
+ "comparegraph-core",
+ "comparegraph-score",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"

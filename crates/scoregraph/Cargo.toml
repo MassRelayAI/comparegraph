@@ -1,0 +1,20 @@
+[package]
+name = "scoregraph"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "The scoring cut of CompareGraph: rubrics, scored rounds, findings, what to fix next, gates, rule self-tests"
+
+[[bin]]
+name = "scoregraph"
+path = "src/main.rs"
+
+[dependencies]
+comparegraph-core = { path = "../comparegraph-core" }
+comparegraph-score = { path = "../comparegraph-score" }
+clap = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

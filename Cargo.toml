@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/comparegraph-core", "crates/comparegraph-score", "crates/comparegraph"]
+members = ["crates/comparegraph-core", "crates/comparegraph-score", "crates/scoregraph", "crates/comparegraph"]
 resolver = "2"
 
 [workspace.package]
@@ -20,4 +20,3 @@ hex = "0.4"
 thiserror = "1"
 libc = "0.2.186"
 tempfile = "3"
-assert_cmd = "2"
