@@ -18,9 +18,11 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Test
-        run: cargo test -p comparegraph
+        run: cargo test -p comparegraph-core -p comparegraph-score -p scoregraph -p comparegraph
       - name: Clippy
-        run: cargo clippy -p comparegraph --tests -- -D warnings
+        run: cargo clippy -p comparegraph-core -p comparegraph-score -p scoregraph -p comparegraph --tests -- -D warnings
+      - name: The score split (the scoring side links no comparing code; the generated page is current)
+        run: scripts/check-split.sh --quick
       - name: Conformance
         run: cargo run -q -p comparegraph -- conform reference --fixtures fixtures
       - name: Catalog check

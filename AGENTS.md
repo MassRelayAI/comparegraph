@@ -5,14 +5,20 @@ A Rust CLI + MCP server that compares cloned repositories against taxonomy packs
 
 ## Layout and rings (dependencies flow inward)
 ```
-crates/comparegraph/src/
-  domain/       the standard: graph schema, taxonomy, claim, evidence, run - pure, no I/O
+crates/comparegraph-core/   the shared kernel: domain (ids, evidence, graph, run, actionlog, csv), store, error, git, gitref, governance
+crates/comparegraph-score/  scoring on its own (-> core): review, surface, reviews, reviews_more, improve, check, rule, noise, regress
+crates/scoregraph/          the `scoregraph` binary: the scoring verbs only (-> score, core); its md front is the scoregraph repository
+crates/comparegraph/src/    everything else and the `comparegraph` binary (-> score, core)
+  domain/       the standard: taxonomy, claim, relevance, ui - pure, no I/O (the moved modules are re-exported here)
   providers/    one adapter per engine (reference = tree-sitter); the conformance runner
   application/  workflows: add, build, relate, map, claim, check, export, search, conform, doctor, setup
   adapters/     cli (clap, one-shot) and mcp (stdio) - thin
 skills/ (method/ links here)  the markdown skills     families/  sample packs     fixtures/  golden repos per language
 docs/      design, decisions, roadmap, reports, dev notes, THIRD_PARTY_NOTICES.md
 ```
+Dependencies flow one way: `comparegraph` -> `comparegraph-score` -> `comparegraph-core`. **Scoring logic exists once**: a change to
+rubrics, rounds, findings or gates goes in `comparegraph-score` and both binaries carry it; `core` and `score` never name a provider,
+a parser, a claim or a family (`scripts/check-split.sh` proves it with `cargo tree`; docs/dev/score-split.md).
 A module never imports outward. `domain` has no I/O; `providers` know engines, not workflows; `adapters` are thin.
 
 ## Precision invariants (Plans 4 and 5 Global Constraints; they stand for every plan after)
@@ -26,7 +32,8 @@ A module never imports outward. `domain` has no I/O; `providers` know engines, n
 
 ## Commands
 ```
-cargo test -p comparegraph
+scripts/check-split.sh                                 # tests and clippy of the four packages, the score boundary, the generated page
+cargo test -p comparegraph                             # one package: comparegraph-core, comparegraph-score, scoregraph, comparegraph
 cargo clippy -p comparegraph --tests -- -D warnings
 comparegraph conform reference --fixtures fixtures    # golden graphs per language
 ```

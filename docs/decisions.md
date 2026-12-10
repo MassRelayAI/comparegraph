@@ -786,3 +786,28 @@ reads a review (`tests/reviews.rs`: claims, matrix and the CSV export are byte-i
   The verdict counts use the surface rule of `matrix` (`effective_verdict`); a stale citation counts as `stale`.
 - **The latest run of a rubric** is the one no other run supersedes, then the latest date, round and id. A surface takes only the
   items it names (`items`), else every item of the run. Confidence `inferred` with the `juror_scores` limitation, as for reviews.
+
+## Score split (2026-12-10) - provisional
+
+- **A ruling for the workspace.** The maintainer asked for scoring that stands without comparing, and for scoregraph to be that part
+  of this code, "so future improvements apply to both". `Cargo.lock` gains three workspace packages (`comparegraph-core`,
+  `comparegraph-score`, `scoregraph`) and no third-party crate; `store/schema.sql` moved to `comparegraph-core`, unchanged. The plan,
+  the map and the comparison of the three ways to share the code are in `docs/dev/score-split.md`.
+- **`scoregraph` is a package of this workspace, not a dependency from another repository.** One commit builds both binaries, so no
+  pin can fall behind. The scoregraph repository keeps its own README and docs; its command page is generated from this binary
+  (`scoregraph commands --markdown`, kept here as `docs/scoregraph-commands.md` and checked by `scripts/check-split.sh`).
+- **The store stays whole in core.** Its one schema holds graph, claim and `meta` tables; scoring uses the lock, `meta` and the repo
+  rows. "No comparing code" means no provider, parser, claim, family or matrix module and no tree-sitter grammar, proved by
+  `cargo tree -p comparegraph-score` and `-p scoregraph`.
+- **One error type.** `AppError` is in core; `NoneRefused` carries the refusal as JSON its maker serialises (the same `error.data`).
+- **The engine stamp is registered.** `governance::set_engine` is called by the binary: `comparegraph` gives the reference provider's
+  version as before; `scoregraph` gives `scoregraph <version>`. A library caller that registers nothing gets `comparegraph-core <version>`.
+- **`scoregraph` has its own command line and a plain envelope** (`ok`, `verb`, `schema`, `data`, `evidence`, `cost`, `error`; no
+  `recovery`, which is the compare catalog's). The verbs call the same functions as `comparegraph reviews ...`; sharing the clap
+  definitions and the envelope type is left for a later slice (`adapters/cli.rs` is one 2,600-line file).
+- **Ported from scoregraph v0**: the check language, `rule/1` with the red and green self-test, the noise band, the regression gate.
+  **Not ported**: decision records (so every rubric loosening blocks; there is no approved loosening yet), `observation/1` and the
+  product score with family weights, the SQLite score ledger and its anchor (the action log already chains every write), feedback
+  intake with red-first `rule accept`, redaction, the input adapters. `repo add` of `scoregraph` writes the same `repo` row as `add`.
+- **The gate between rounds normalises scores to the rubric's scale** (0..1), so the noise cap means the same under every rubric;
+  several runs on one side are repeats, and only the base's spread is the tolerance.

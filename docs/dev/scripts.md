@@ -13,6 +13,7 @@ arguments. They read the clone copies they are given and never execute code insi
 | `map-baselines.sh` | the feature-mapping baselines (plain full-text OR search, codegraph symbol search) scored by the same rules | engine parity ("Feature-mapping baselines") |
 | `gold-map-pairs.sh` | regenerates `fixtures/gold-map/pairs.jsonl` from the family pack, in a fixed order | mapping gold |
 | `gold-map-merge.sh` | merges two readers' labels into the committed gold, with agreement and Cohen's kappa per clone | mapping gold |
+| `check-split.sh` | the local check of the score split: tests and clippy of the four packages, `cargo tree` proving that `comparegraph-score` and `scoregraph` link no tree-sitter grammar and no `comparegraph` package, and that `docs/scoregraph-commands.md` is what the binary generates (`--quick`: the last two only) | [score-split.md](score-split.md) |
 | `install.sh`, `install.ps1` | the user-facing installers: fetch the release asset for the platform, check it against `SHA256SUMS`, install it (`scripts/test/install-script.test.mjs` runs the shell one against local assets; the PowerShell one is untested until a Windows run) | README Install |
 
 The floors in `fixtures/gold/FLOORS.json` and `fixtures/gold-map/FLOORS.json` are measured minus 0.01 and are only ever
