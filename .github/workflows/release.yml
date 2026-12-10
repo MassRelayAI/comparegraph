@@ -34,13 +34,13 @@ jobs:
           [ "$v" = "${GITHUB_REF_NAME#v}" ] || { echo "Cargo.toml $v != tag ${GITHUB_REF_NAME#v}"; exit 4; }
       - name: Build
         if: runner.os != 'Windows'
-        run: cargo build --release --locked -p comparegraph
+        run: cargo build --release --locked -p comparegraph -p scoregraph
       - name: Build (Windows with clang-cl; a grammar's C build passes a GCC warning flag that cl rejects)
         if: runner.os == 'Windows'
         env:
           CC: clang-cl
           CXX: clang-cl
-        run: cargo build --release --locked -p comparegraph
+        run: cargo build --release --locked -p comparegraph -p scoregraph
       - name: Stage the release asset and its checksum
         shell: bash
         run: |
@@ -50,6 +50,11 @@ jobs:
           cp "target/release/${{ matrix.exe }}" "dist/$out"
           case "${{ matrix.platform }}" in linux-*) strip "dist/$out" ;; esac
           (cd dist && (sha256sum "$out" 2>/dev/null || shasum -a 256 "$out") > "$out.sha256")
+          # scoregraph: the scoring-only binary from the same workspace (crates/scoregraph), released beside comparegraph
+          sg="scoregraph-${{ matrix.platform }}$ext"
+          cp "target/release/scoregraph$ext" "dist/$sg"
+          case "${{ matrix.platform }}" in linux-*) strip "dist/$sg" ;; esac
+          (cd dist && (sha256sum "$sg" 2>/dev/null || shasum -a 256 "$sg") > "$sg.sha256")
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bin-${{ matrix.platform }}
@@ -72,7 +77,7 @@ jobs:
       - name: SHA256SUMS
         working-directory: dist
         run: |
-          cat comparegraph-*.sha256 > SHA256SUMS
+          cat comparegraph-*.sha256 scoregraph-*.sha256 > SHA256SUMS
           sha256sum -c SHA256SUMS
       - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
@@ -83,6 +88,7 @@ jobs:
         with:
           subject-path: |
             dist/comparegraph-*
+            dist/scoregraph-*
             dist/SHA256SUMS
 
   publish-npm:
@@ -113,7 +119,7 @@ jobs:
       - name: The binaries are the released ones (same artifacts, checksums verified)
         working-directory: bins
         run: |
-          cat comparegraph-*.sha256 > SHA256SUMS
+          cat comparegraph-*.sha256 scoregraph-*.sha256 > SHA256SUMS
           sha256sum -c SHA256SUMS
       - name: Build the six packages
         run: node npm/build.mjs "${GITHUB_REF_NAME#v}" --bins bins --out dist-npm
