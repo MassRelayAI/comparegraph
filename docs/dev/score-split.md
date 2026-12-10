@@ -53,7 +53,7 @@ review of each rubric. It needs both sides, so it stays in the compare crate.
 
 ```
 crates/comparegraph-core    domain::{ids, evidence, graph, run, actionlog, csv} · store · error · git · gitref · governance · lines · fsio
-crates/comparegraph-score   review · surface · reviews · reviews_more · check · rule · noise · regress      -> core
+crates/comparegraph-score   review · surface · reviews · reviews_more · improve · check · rule · noise · regress -> core
 crates/scoregraph           the `scoregraph` binary: the scoring verbs only                               -> score, core
 crates/comparegraph         everything else, and the `comparegraph` binary and MCP server                 -> score, core
 ```
@@ -103,6 +103,14 @@ CI (GitHub Actions are off on our repositories), is `scripts/check-split.sh`:
 2. `cargo clippy` on each, `-D warnings`
 3. `cargo tree -p scoregraph` must name no `tree-sitter` crate and no `comparegraph` package (the boundary)
 4. `scoregraph commands --markdown` must equal `docs/scoregraph-commands.md` (the generated reference is current)
+
+Measured on the branch (2026-12-10, Linux, `scripts/check-split.sh`): before the split 1,134 tests passed in 84 binaries (one
+package); after it 1,166 pass: core 31, score 31, scoregraph 4, comparegraph 1,100, the 1,134 unchanged plus 32 new. `cargo tree
+-e normal`: `comparegraph-score` 44 crates, `scoregraph` 60, neither with a tree-sitter grammar or the `comparegraph` package; the
+check was seen red with a parser dependency added to the score crate.
+
+Not done here: the release workflow still builds one asset (`comparegraph`); a second asset for `scoregraph` and the npm and
+installer paths for it are a release decision.
 
 **How the md front stays scoregraph's own.** The scoregraph repository keeps `README.md`, `docs/`, `NOTICE`, `LICENSE`,
 `CHANGELOG.md` and its example files: prose written for someone who only wants scores, never generated. One page is generated:
