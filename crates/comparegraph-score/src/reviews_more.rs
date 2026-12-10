@@ -4,10 +4,10 @@ use super::reviews::{
     bad, folder, header, juror_limit, limit_of, list_runs, load_by_id, load_rubric, num, num_mean,
     refs_json, resolve_any, rubric_for, truncated, Extra, Loaded, Tree,
 };
-use super::{AppError, Result};
-use crate::domain::actionlog::sha256_hex;
-use crate::domain::review::{self as rv, GapRow, RefRes, RefSpec, Run};
-use crate::store::Store;
+use comparegraph_core::error::{AppError, Result};
+use comparegraph_core::domain::actionlog::sha256_hex;
+use crate::review::{self as rv, GapRow, RefRes, RefSpec, Run};
+use comparegraph_core::store::Store;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -156,7 +156,7 @@ pub fn check(
             continue;
         };
         let clone = Path::new(&repo.path);
-        if super::git(clone, &["cat-file", "-t", &format!("{}^{{commit}}", r.sha)]).is_none() {
+        if comparegraph_core::git::git(clone, &["cat-file", "-t", &format!("{}^{{commit}}", r.sha)]).is_none() {
             unavailable
                 .push(json!({ "run": r.id, "reason": "commit_unavailable", "commit": r.sha }));
             continue;
@@ -175,7 +175,7 @@ pub fn check(
         let bases = r.evidence_base.clone();
         let mut against_tree: Option<Tree> = None;
         if let Some(a) = against.or(Some("HEAD")) {
-            if let Ok(sha) = super::gitref::resolve(clone, a) {
+            if let Ok(sha) = comparegraph_core::gitref::resolve(clone, a) {
                 if sha != r.sha {
                     against_tree = Tree::open(clone, &sha).ok();
                 }
@@ -209,7 +209,7 @@ pub fn check(
             ) {
                 if let (Some(ls), Some(le)) = (old.line_start, old.line_end) {
                     let text = at.text(p);
-                    let h2 = text.and_then(|t| super::lines::span_hash(&t, ls, le));
+                    let h2 = text.and_then(|t| comparegraph_core::lines::span_hash(&t, ls, le));
                     if h2.as_deref() != Some(h) {
                         aged.push(json!({ "run": r.id, "item": item, "dimension": dim, "ref": old.text, "against": against.unwrap_or("HEAD") }));
                     }
@@ -223,7 +223,7 @@ pub fn check(
                         json!({ "run": r.id, "finding": f.id, "code": "fixed_without_commit" }),
                     );
                 } else {
-                    let ok = super::git(
+                    let ok = comparegraph_core::git::git(
                         clone,
                         &["cat-file", "-t", &format!("{}^{{commit}}", f.commit)],
                     )
@@ -413,7 +413,7 @@ fn refs_text(refs: &[RefRes]) -> String {
         .join(";")
 }
 fn write(p: &Path, bytes: &[u8]) -> Result<()> {
-    super::archive::write_verified(p, bytes).map(|_| ())
+    comparegraph_core::fsio::write_verified(p, bytes).map(|_| ())
 }
 fn sidecar(r: &Run) -> Value {
     json!({ "schema": "review-import/1", "juror": r.juror, "model": r.model, "kind": r.kind, "round": r.round, "date": r.date, "sha": r.sha,

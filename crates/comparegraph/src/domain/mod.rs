@@ -1,13 +1,8 @@
-pub mod actionlog;
-pub mod evidence;
-pub mod graph;
-pub mod ids;
+pub use comparegraph_core::domain::{actionlog, evidence, graph, ids, run};
+pub use comparegraph_score::{review, surface};
 pub mod licence;
 pub mod relevance;
-pub mod review;
-pub mod surface;
 pub mod retention;
-pub mod run;
 pub mod ui;
 pub mod ui_design;
 pub mod ui_graph;

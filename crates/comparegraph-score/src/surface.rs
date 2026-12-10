@@ -1,8 +1,8 @@
 //! The surface registry (`surface-registry/1`): the product surfaces of one repository, each with the path prefixes its code
 //! lives under and the review rubrics that score it. A CSV the caller keeps beside its taxonomy; the engine reads it, never
 //! writes it. Pure: parsing and path placement only.
-use super::review::token_ok;
-use super::ui::csv_fields;
+use crate::review::token_ok;
+use comparegraph_core::domain::csv::csv_fields;
 
 /// The kinds a surface may have.
 pub const KINDS: &[&str] = &["web", "native", "site", "console", "api", "desktop", "extension"];

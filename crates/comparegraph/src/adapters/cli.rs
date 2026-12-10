@@ -1263,6 +1263,7 @@ fn verb_of(c: &Cmd) -> &'static str {
 }
 
 pub fn run() -> i32 {
+    crate::application::register_engine();
     let cli = Cli::parse();
     if cli.allow_unverified {
         std::env::set_var("COMPAREGRAPH_ALLOW_UNVERIFIED", "1");

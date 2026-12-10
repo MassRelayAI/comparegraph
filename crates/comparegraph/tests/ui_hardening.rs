@@ -435,7 +435,7 @@ mod docs {
     }
     #[test]
     fn error_codes_in_the_catalog_match_the_codes_the_code_can_return() {
-        let src = include_str!("../src/application/mod.rs");
+        let src = include_str!("../../comparegraph-core/src/error.rs");
         let body = src.split("pub fn code(&self)").nth(1).unwrap().split("pub fn hint").next().unwrap();
         let mut used: Vec<String> = body.split('"').skip(1).step_by(2).map(String::from).collect();
         used.push("catalog_stale".into());
@@ -452,7 +452,10 @@ mod docs {
             }
         }
         let mut srcs = vec![];
-        files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut srcs);
+        // the binary links three crates (docs/dev/score-split.md): the codes of all three are its codes
+        for krate in ["comparegraph", "comparegraph-core", "comparegraph-score"] {
+            files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(krate).join("src"), &mut srcs);
+        }
         for f in srcs {
             let t = std::fs::read_to_string(f).unwrap();
             used.extend(re.captures_iter(&t).map(|c| c[1].to_string()));

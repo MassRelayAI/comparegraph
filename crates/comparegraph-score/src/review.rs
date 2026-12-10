@@ -562,7 +562,7 @@ pub fn parse_csv(text: &str, item_noun: &str) -> Result<Vec<CsvRow>, String> {
         .enumerate()
         .filter(|(_, l)| !l.trim().is_empty());
     let (_, head) = lines.next().ok_or("the CSV is empty")?;
-    let cols = crate::domain::ui::csv_fields(head).map_err(|e| format!("row 1: {e}"))?;
+    let cols = comparegraph_core::domain::csv::csv_fields(head).map_err(|e| format!("row 1: {e}"))?;
     let cols: Vec<String> = cols.iter().map(|c| c.trim().to_string()).collect();
     for (i, c) in cols.iter().enumerate() {
         if cols[..i].contains(c) {
@@ -595,7 +595,7 @@ pub fn parse_csv(text: &str, item_noun: &str) -> Result<Vec<CsvRow>, String> {
     let mut rows = vec![];
     for (i, l) in lines {
         let n = i + 1;
-        let f = crate::domain::ui::csv_fields(l).map_err(|e| {
+        let f = comparegraph_core::domain::csv::csv_fields(l).map_err(|e| {
             format!("row {n}: {e} (a quoted newline is not read: keep each record on one line)")
         })?;
         if f.len() != cols.len() {
@@ -816,7 +816,7 @@ pub fn parse_findings(text: &str) -> Result<Vec<FindingRow>, String> {
         .enumerate()
         .filter(|(_, l)| !l.trim().is_empty());
     let (_, head) = lines.next().ok_or("the findings CSV is empty")?;
-    let cols: Vec<String> = crate::domain::ui::csv_fields(head)
+    let cols: Vec<String> = comparegraph_core::domain::csv::csv_fields(head)
         .map_err(|e| format!("row 1: {e}"))?
         .iter()
         .map(|c| c.trim().to_string())
@@ -845,7 +845,7 @@ pub fn parse_findings(text: &str) -> Result<Vec<FindingRow>, String> {
     let mut rows: Vec<FindingRow> = vec![];
     for (i, l) in lines {
         let n = i + 1;
-        let f = crate::domain::ui::csv_fields(l).map_err(|e| format!("row {n}: {e}"))?;
+        let f = comparegraph_core::domain::csv::csv_fields(l).map_err(|e| format!("row {n}: {e}"))?;
         if f.len() != cols.len() {
             return Err(format!(
                 "row {n}: expected {} fields, found {}",

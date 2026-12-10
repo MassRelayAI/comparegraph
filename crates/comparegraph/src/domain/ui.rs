@@ -885,27 +885,7 @@ const MAP_HEADER: &str = "family,row_id,product,screen,route,task";
 /// section 11: the design lane adds a seventh column
 const MAP_HEADER_NOTE: &str = "family,row_id,product,screen,route,task,note";
 
-pub(crate) fn csv_fields(line: &str) -> Result<Vec<String>, String> {
-    let (mut out, mut cur, mut quoted) = (vec![], String::new(), false);
-    let mut it = line.chars().peekable();
-    while let Some(c) = it.next() {
-        match (c, quoted) {
-            ('"', true) if it.peek() == Some(&'"') => {
-                cur.push('"');
-                it.next();
-            }
-            ('"', true) => quoted = false,
-            ('"', false) if cur.is_empty() => quoted = true,
-            (',', false) => out.push(std::mem::take(&mut cur)),
-            (c, _) => cur.push(c),
-        }
-    }
-    if quoted {
-        return Err("unterminated quote".into());
-    }
-    out.push(cur);
-    Ok(out)
-}
+pub(crate) use comparegraph_core::domain::csv::csv_fields;
 /// Parse `map.csv` (RFC 4180, header `family,row_id,product,screen,route,task`); rows come back sorted.
 pub fn parse_map(text: &str) -> Result<Vec<MapRow>, String> {
     let mut lines = text.lines().filter(|l| !l.trim().is_empty());

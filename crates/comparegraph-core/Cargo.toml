@@ -1,0 +1,23 @@
+[package]
+name = "comparegraph-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "CompareGraph's shared kernel: the store, the action log, git reads and the one error type"
+
+[lib]
+name = "comparegraph_core"
+path = "src/lib.rs"
+
+[dependencies]
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+thiserror = { workspace = true }
+libc = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

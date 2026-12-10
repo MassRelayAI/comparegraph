@@ -4,7 +4,7 @@
 //!
 //! Limit, stated: whoever can write both the file and the store can rewrite both; that is the trust boundary of the
 //! store itself.
-use super::{AppError, Result};
+use crate::error::{AppError, Result};
 use crate::domain::actionlog::{self, sha256_hex, Walk};
 use crate::store::{now_iso, Store};
 use serde_json::{json, Map, Value};
@@ -56,10 +56,16 @@ fn chain_broken(msg: String) -> AppError {
     )
 }
 
-/// The engine version stamped into every entry (the reference provider's version: crate version + parser hash).
+static ENGINE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+/// Register the engine version stamped into every entry. The binary that owns the process calls it once, before its first
+/// write: `comparegraph` gives the reference provider's version (crate version + parser hash), `scoregraph` its own name and
+/// version. The first registration stands; a later one is ignored.
+pub fn set_engine(version: impl Into<String>) {
+    let _ = ENGINE.set(version.into());
+}
+/// The engine version stamped into every entry: the registered one ([`set_engine`]), else this crate's name and version.
 pub fn engine() -> String {
-    use crate::providers::GraphProvider;
-    crate::providers::reference::ReferenceProvider.version()
+    ENGINE.get().cloned().unwrap_or_else(|| concat!("comparegraph-core ", env!("CARGO_PKG_VERSION")).to_string())
 }
 
 /// Append one sealed entry. The caller holds the store's write lock (`Store::with_write_lock`), which serialises

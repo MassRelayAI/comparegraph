@@ -105,15 +105,7 @@ pub struct BuildOutput {
     pub edges_copied: usize,
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum ProviderError {
-    #[error("{0}")]
-    Io(#[from] std::io::Error),
-    #[error("provider {0} is not available: {1}")]
-    Unavailable(String, String),
-    #[error("resolution panicked while processing {0}: {1}")]
-    Panicked(String, String),
-}
+pub use comparegraph_core::error::ProviderError;
 
 pub trait GraphProvider {
     fn name(&self) -> &str;

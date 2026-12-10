@@ -1,13 +1,13 @@
 //! Scored reviews (CG-REV-1, docs/dev/scored-reviews.md): record a juror's scores against a rubric, with the evidence each cell cites
 //! checked at the run's commit. Files under the reviews folder, pinned by `meta` rows, one action-log line per write. The engine
 //! records and checks; it never produces a score, never writes a claim, and no claim, matrix or relevance verb reads these files.
-use super::governance::{self, Action};
-use super::{AppError, Result};
-use crate::domain::actionlog::sha256_hex;
-use crate::domain::review::{
+use comparegraph_core::governance::{self, Action};
+use comparegraph_core::error::{AppError, Result};
+use comparegraph_core::domain::actionlog::sha256_hex;
+use crate::review::{
     self as rv, Cell, CsvRow, Pin, RefRes, RefSpec, Rubric, Run, ScoreText, Source,
 };
-use crate::store::{now_iso, Store};
+use comparegraph_core::store::{now_iso, Store};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -21,7 +21,7 @@ const UNRESOLVED_SHOWN: usize = 50;
 
 pub const JUROR_NOTE: &str = "scores are a juror's judgement recorded as given (author = juror, never the engine); only the evidence references are checked, and only that the cited path and lines exist at the run's commit";
 
-pub(crate) fn juror_limit() -> Value {
+pub fn juror_limit() -> Value {
     json!({"code": "juror_scores", "detail": JUROR_NOTE})
 }
 
@@ -32,10 +32,10 @@ pub fn folder(root: &Path, reviews_root: Option<&Path>) -> PathBuf {
         .unwrap_or_else(|| root.join("reviews"))
 }
 
-pub(crate) fn bad(msg: impl Into<String>) -> AppError {
+pub fn bad(msg: impl Into<String>) -> AppError {
     AppError::InvalidArguments(msg.into())
 }
-pub(crate) fn read_capped(p: &Path) -> Result<Vec<u8>> {
+pub fn read_capped(p: &Path) -> Result<Vec<u8>> {
     let len = std::fs::metadata(p)
         .map_err(|e| AppError::Io(p.to_path_buf(), e))?
         .len();
@@ -47,20 +47,20 @@ pub(crate) fn read_capped(p: &Path) -> Result<Vec<u8>> {
     }
     std::fs::read(p).map_err(|e| AppError::Io(p.to_path_buf(), e))
 }
-pub(crate) fn text_of(bytes: &[u8], p: &Path) -> Result<String> {
+pub fn text_of(bytes: &[u8], p: &Path) -> Result<String> {
     String::from_utf8(bytes.to_vec()).map_err(|_| bad(format!("{} is not UTF-8 text", p.display())))
 }
-pub(crate) fn lf(s: &str) -> String {
+pub fn lf(s: &str) -> String {
     s.replace("\r\n", "\n")
 }
-pub(crate) fn limit_of(limit: Option<usize>) -> Result<usize> {
+pub fn limit_of(limit: Option<usize>) -> Result<usize> {
     match limit {
         None => Ok(DEFAULT_LIMIT),
         Some(n) if (1..=MAX_LIMIT).contains(&n) => Ok(n),
         Some(_) => Err(bad(format!("--limit must be 1..={MAX_LIMIT}"))),
     }
 }
-pub(crate) fn num(v: f64) -> Value {
+pub fn num(v: f64) -> Value {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         json!(v as i64)
     } else {
@@ -92,7 +92,7 @@ fn rubric_names(dir: &Path) -> Vec<String> {
 }
 
 /// The rubric `name` with its file bytes' sha256.
-pub(crate) fn load_rubric(dir: &Path, name: &str) -> Result<(Rubric, String)> {
+pub fn load_rubric(dir: &Path, name: &str) -> Result<(Rubric, String)> {
     if !rv::token_ok(name) {
         return Err(bad(format!(
             "rubric name `{name}` must be lowercase [a-z0-9_-]"
@@ -157,7 +157,7 @@ pub fn rubric_add(
     }
     let store = Store::open_guarded(root)?;
     store.with_write_lock(|s| -> Result<Value> {
-        super::archive::write_verified(&target, &norm)?;
+        comparegraph_core::fsio::write_verified(&target, &norm)?;
         s.meta_set(&format!("review-rubric:{}", r.name), &sha)?;
         governance::append(
             s,
@@ -191,16 +191,16 @@ pub fn rubrics(root: &Path, reviews_root: Option<&Path>) -> Result<Value> {
 
 // ---------------------------------------------------------------- git at the run's commit
 
-pub(crate) struct Tree {
-    pub(crate) clone: PathBuf,
-    pub(crate) sha: String,
-    pub(crate) blobs: BTreeMap<String, (String, String)>,
+pub struct Tree {
+    pub clone: PathBuf,
+    pub sha: String,
+    pub blobs: BTreeMap<String, (String, String)>,
     by_base: BTreeMap<String, Vec<String>>,
     cache: HashMap<String, Option<String>>,
 }
 impl Tree {
-    pub(crate) fn open(clone: &Path, sha: &str) -> Result<Tree> {
-        let idx = super::gitref::tree_index(clone, sha)?;
+    pub fn open(clone: &Path, sha: &str) -> Result<Tree> {
+        let idx = comparegraph_core::gitref::tree_index(clone, sha)?;
         let mut by_base: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for p in idx.blobs.keys() {
             by_base
@@ -220,7 +220,7 @@ impl Tree {
         self.blobs.contains_key(p)
     }
     /// The file as text at the commit (lossy for non-UTF-8 bytes); read once.
-    pub(crate) fn text(&mut self, p: &str) -> Option<String> {
+    pub fn text(&mut self, p: &str) -> Option<String> {
         if let Some(c) = self.cache.get(p) {
             return c.clone();
         }
@@ -238,7 +238,7 @@ impl Tree {
     }
 }
 
-pub(crate) fn norm_rel(p: &str) -> Result<String> {
+pub fn norm_rel(p: &str) -> Result<String> {
     let t = p.trim().trim_start_matches("./").trim_end_matches('/');
     if t.is_empty()
         || t.contains('\\')
@@ -313,7 +313,7 @@ fn resolve_ref(
         None => (None, None, None),
         Some((a, b)) => {
             let text = t.text(&path).unwrap_or_default();
-            match crate::application::lines::span_hash(&text, a, b) {
+            match comparegraph_core::lines::span_hash(&text, a, b) {
                 Some(h) => (Some(h), Some(a), Some(b)),
                 None => {
                     let mut r = unresolved(spec, "line_out_of_range", vec![]);
@@ -341,11 +341,11 @@ fn resolve_ref(
     }
 }
 
-pub(crate) struct Extra<'a> {
+pub struct Extra<'a> {
     pub ui_root: Option<PathBuf>,
     pub attach_dir: Option<PathBuf>,
     pub store: Option<&'a Store>,
-    pub repo: Option<crate::domain::RepoId>,
+    pub repo: Option<comparegraph_core::domain::RepoId>,
 }
 
 fn ok_ref(spec: &RefSpec, by: &str) -> RefRes {
@@ -365,7 +365,7 @@ fn ok_ref(spec: &RefSpec, by: &str) -> RefRes {
 
 /// Resolve a reference of any kind at the run's commit. `test:` finds the name in the file (never runs it), `commit:` an object in the
 /// clone, `ui:` and `blob:` files under the ui root, `attach:` a file beside the run (its sha256 kept), `screen:` a screen node of a build at that commit.
-pub(crate) fn resolve_any(
+pub fn resolve_any(
     spec: &RefSpec,
     t: &mut Tree,
     bases: &[String],
@@ -398,7 +398,7 @@ pub(crate) fn resolve_any(
             return r;
         }
         "commit" => {
-            let full = super::git(
+            let full = comparegraph_core::git::git(
                 &t.clone,
                 &[
                     "rev-parse",
@@ -694,7 +694,7 @@ pub struct ImportOpts<'a> {
     pub dry_run: bool,
 }
 
-pub(crate) fn run_path(dir: &Path, id: &str) -> PathBuf {
+pub fn run_path(dir: &Path, id: &str) -> PathBuf {
     dir.join("runs").join(format!("{id}.json"))
 }
 
@@ -812,7 +812,7 @@ fn build_cells(
     Ok(cells)
 }
 
-pub(crate) fn refs_json(c: &rv::Counts) -> Value {
+pub fn refs_json(c: &rv::Counts) -> Value {
     json!({ "total": c.refs_total, "resolved": c.refs_resolved, "unresolved": c.refs_unresolved, "ambiguous": c.refs_ambiguous })
 }
 
@@ -879,7 +879,7 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
     let repo = store
         .repo_by_name(o.repo)?
         .ok_or_else(|| AppError::NotFound(format!("no repo named {}", o.repo)))?;
-    super::archive::refuse_if_archived(&store, o.repo)?;
+    comparegraph_core::fsio::refuse_if_archived(&store, o.repo)?;
     let clone = Path::new(&repo.path);
     let frows = match o.findings {
         Some(f) => {
@@ -1032,10 +1032,10 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
                 }
             }
             for p in planned.iter().filter(|p| !p.existing) {
-                super::archive::write_verified(&p.path, &p.bytes)?;
+                comparegraph_core::fsio::write_verified(&p.path, &p.bytes)?;
                 for (src, name) in &p.attach {
                     let to = dir.join("runs").join(format!("{}.attach", p.run.id)).join(name);
-                    super::archive::write_verified(&to, &std::fs::read(src).map_err(|e| AppError::Io(src.clone(), e))?)?;
+                    comparegraph_core::fsio::write_verified(&to, &std::fs::read(src).map_err(|e| AppError::Io(src.clone(), e))?)?;
                 }
                 s.meta_set(&format!("review:{}", p.run.id), &p.sha256)?;
                 let c = rv::counts(&p.run, Some(&rubric));
@@ -1078,8 +1078,8 @@ pub fn import(root: &Path, reviews_root: Option<&Path>, o: &ImportOpts) -> Resul
     }))
 }
 
-pub(crate) fn resolve_commit(clone: &Path, s: &str) -> Result<String> {
-    super::gitref::resolve(clone, s).map_err(|_| {
+pub fn resolve_commit(clone: &Path, s: &str) -> Result<String> {
+    comparegraph_core::gitref::resolve(clone, s).map_err(|_| {
         AppError::structured(
             "clone_unavailable",
             format!(
@@ -1094,9 +1094,9 @@ pub(crate) fn resolve_commit(clone: &Path, s: &str) -> Result<String> {
 
 // ---------------------------------------------------------------- reading runs
 
-pub(crate) struct Loaded {
-    pub(crate) run: Run,
-    pub(crate) sha256: String,
+pub struct Loaded {
+    pub run: Run,
+    pub sha256: String,
 }
 
 fn load_run_file(p: &Path) -> Result<Loaded> {
@@ -1117,7 +1117,7 @@ fn load_run_file(p: &Path) -> Result<Loaded> {
     })
 }
 
-pub(crate) fn list_runs(
+pub fn list_runs(
     dir: &Path,
     rubric: Option<&str>,
     repo: Option<&str>,
@@ -1153,7 +1153,7 @@ pub(crate) fn list_runs(
     (out, problems)
 }
 
-pub(crate) fn load_by_id(dir: &Path, id: &str) -> Result<Loaded> {
+pub fn load_by_id(dir: &Path, id: &str) -> Result<Loaded> {
     let parts: Vec<&str> = id.split('/').collect();
     let p = run_path(dir, id);
     if parts.len() != 3 || parts.iter().any(|x| x.is_empty() || *x == "..") || !p.is_file() {
@@ -1170,7 +1170,7 @@ pub(crate) fn load_by_id(dir: &Path, id: &str) -> Result<Loaded> {
 }
 
 /// The rubric a run was scored against, when the file there still has the sha256 the run pinned.
-pub(crate) fn rubric_for(
+pub fn rubric_for(
     dir: &Path,
     run: &Run,
     cache: &mut HashMap<String, Option<Rubric>>,
@@ -1192,12 +1192,12 @@ pub(crate) fn rubric_for(
         .clone()
 }
 
-pub(crate) fn header(run: &Run) -> Value {
+pub fn header(run: &Run) -> Value {
     json!({ "id": run.id, "rubric": run.rubric, "repo": run.repo, "sha": run.sha, "date": run.date, "juror": run.juror, "model": run.model, "kind": run.kind,
             "round": run.round, "supersedes": run.supersedes, "source": run.source, "evidence_base": run.evidence_base, "aliases": run.aliases })
 }
 
-pub(crate) fn truncated(lims: &mut Vec<Value>, what: &str, n: usize, cap: usize) {
+pub fn truncated(lims: &mut Vec<Value>, what: &str, n: usize, cap: usize) {
     if n > cap {
         lims.push(json!({ "code": "truncated", "detail": format!("{what}: {n} rows, the first {cap} listed; raise --limit, up to {MAX_LIMIT}") }));
     }
@@ -1376,7 +1376,7 @@ pub fn gap(
         lims.push(json!({ "code": "no_runs", "detail": "no review run matched; `reviews import` records one" }));
     }
     let gate_v = match gate {
-        Some(mode) => Some(super::reviews_more::gate(
+        Some(mode) => Some(crate::reviews_more::gate(
             mode,
             baseline,
             &rows,
@@ -1418,7 +1418,7 @@ fn run_ids_len(l: &[Loaded], rubric: Option<&str>) -> usize {
 }
 
 /// A mean or gap: whole numbers print as integers, others with up to 4 decimals (no float noise in goldens).
-pub(crate) fn num_mean(v: f64) -> Value {
+pub fn num_mean(v: f64) -> Value {
     let r = (v * 10_000.0).round() / 10_000.0;
     num(r)
 }

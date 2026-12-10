@@ -94,6 +94,11 @@ pub(crate) const READ_CAP: usize = 10;
 /// agent implements it. Left out of a read set unless asked for; the channels still count them.
 pub(crate) const NON_CODE_LANGUAGES: &[&str] = &["css", "scss", "html"];
 
+/// The refusal as the error every verb returns: the message for people, the whole refusal as `error.data`.
+fn none_refused(r: NoneRefusal) -> AppError {
+    let data = serde_json::to_value(&r).unwrap_or(serde_json::Value::Null);
+    AppError::NoneRefused(Box::new(super::Refusal { message: r.message, data }))
+}
 /// A `claim none` the engine refuses, as data (envelope `error.data`, code `none_refused`). A caller fixes it by
 /// re-claiming with `searched` unchanged and every name of `hits_read` named as read.
 #[derive(Debug, Serialize, Clone)]
@@ -205,7 +210,7 @@ pub(crate) fn judge_searched_none(
     }
     let top_of = |r: &ReadSet| -> Vec<String> { r.candidates.iter().map(|c| c.qualified_name.clone()).collect() };
     let refusal = |reason: &'static str, r: &ReadSet, unread: Vec<String>, strangers: Vec<String>, message: String| {
-        AppError::NoneRefused(Box::new(NoneRefusal {
+        none_refused(NoneRefusal {
             reason,
             repo: repo.into(),
             family: f.family.clone(),
@@ -220,7 +225,7 @@ pub(crate) fn judge_searched_none(
             cap: r.cap,
             non_code: r.non_code,
             message,
-        }))
+        })
     };
     // the list a refusal names: the terms' own read set under a superset (the one `absent-check` printed), else `text`'s
     let demanded: &ReadSet = options.first().map(|o| &o.0).unwrap_or(&rs);
@@ -383,7 +388,7 @@ impl AbsentCheck {
                 hits_read.len()
             )
         };
-        Ok(AppError::NoneRefused(Box::new(NoneRefusal {
+        Ok(none_refused(NoneRefusal {
             reason: if self.total() == 0 && !self.common.is_empty() { "family_words" } else { "graph_hits" },
             repo: self.repo.clone(),
             family: self.family.clone(),
@@ -398,7 +403,7 @@ impl AbsentCheck {
             cap: rs.cap,
             non_code: rs.non_code,
             message: self.refusal() + &tail,
-        })))
+        }))
     }
 }
 

@@ -714,6 +714,7 @@ fn handle(root: &Path, line: &str) -> Option<Value> {
 }
 
 pub fn serve<R: BufRead, W: Write>(root: &Path, mut input: R, mut out: W) {
+    crate::application::register_engine();
     let mut buf = Vec::new();
     loop {
         buf.clear();

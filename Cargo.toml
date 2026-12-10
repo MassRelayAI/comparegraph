@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/comparegraph"]
+members = ["crates/comparegraph-core", "crates/comparegraph-score", "crates/comparegraph"]
 resolver = "2"
 
 [workspace.package]
@@ -7,3 +7,17 @@ version = "0.1.5"
 edition = "2021"
 license = "Apache-2.0"
 rust-version = "1.85"
+
+# One line per third-party crate that more than one package uses: the packages take the same version and the same features, so a
+# package built alone behaves as it does inside the `comparegraph` binary (serde_json's `preserve_order` decides key order).
+[workspace.dependencies]
+clap = { version = "4", features = ["derive"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+sha2 = "0.11"
+hex = "0.4"
+thiserror = "1"
+libc = "0.2.186"
+tempfile = "3"
+assert_cmd = "2"

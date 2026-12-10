@@ -1,0 +1,19 @@
+[package]
+name = "comparegraph-score"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "CompareGraph's scoring side on its own: rubrics, scored rounds, findings, gates, executable rules; no comparing"
+
+[lib]
+name = "comparegraph_score"
+path = "src/lib.rs"
+
+[dependencies]
+comparegraph-core = { path = "../comparegraph-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

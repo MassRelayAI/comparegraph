@@ -9,7 +9,7 @@
 //! name for it; a lock file beside it makes two builds of one commit extract it once, and the tree is extracted into a temporary
 //! sibling and renamed into place before it is marked complete. A reader (a build or a delta reading the tree) registers a
 //! reader file under the lock, and neither `gc --refs` nor a re-extraction deletes a tree while a live reader holds it.
-use super::{AppError, Result};
+use crate::error::{AppError, Result};
 use crate::domain::Limitation;
 use sha2::{Digest, Sha256};
 use std::io::{BufRead, BufReader, Read, Write};
