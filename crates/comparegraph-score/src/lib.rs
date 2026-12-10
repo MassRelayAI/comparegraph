@@ -6,7 +6,14 @@
 //! - [`surface`]: the surface registry and the lifecycle cap. Pure.
 //! - [`reviews`], [`reviews_more`]: the workflows (`rubric add`, `import`, `runs`, `show`, `gap`, `check`, `findings`,
 //!   `trend`, `export`) over the store and the review files.
+//! - [`check`], [`rule`]: executable rules (`rule/1`), each self-tested against a red and a green fixture.
+//! - [`noise`]: the noise band from repeats.
+//! - [`regress`]: the regression gate: a drop beyond the base's noise, a coverage drop, a loosened rubric.
+pub mod check;
+pub mod noise;
+pub mod regress;
 pub mod review;
 pub mod reviews;
 pub mod reviews_more;
+pub mod rule;
 pub mod surface;
