@@ -40,6 +40,17 @@ pub const COMPONENT_MIN_REPEAT: usize = 3;
 /// Token lists keep the most used values, this many per kind.
 pub const TOKEN_TOP: usize = 12;
 
+/// The width class of a viewport width in css px: phone up to 767, tablet 768-1023, desktop 1024 and up.
+pub fn width_class_of(width: f64) -> &'static str {
+    if width <= 767.0 {
+        "phone"
+    } else if width < 1024.0 {
+        "tablet"
+    } else {
+        "desktop"
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct DNode {
     pub i: usize,
@@ -50,6 +61,15 @@ pub struct DNode {
     pub role: Option<String>,
     #[serde(default)]
     pub id: Option<String>,
+    /// the `class` attribute (at most 120 characters), so a reference can name `.price-tag`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<String>,
+    /// `data-testid`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub testid: Option<String>,
+    /// `aria-label`, at most 60 characters
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     /// the id this element controls (`aria-controls`): a visible toggle of a collapsible region
     #[serde(default)]
     pub controls: Option<String>,
@@ -66,6 +86,9 @@ pub struct DNode {
     /// the element scrolls on its own: overflow auto or scroll AND content taller than the box
     #[serde(default)]
     pub scroll: bool,
+    /// the element scrolls sideways on its own: overflow-x auto or scroll AND content wider than the box
+    #[serde(default, rename = "scrollX")]
+    pub scroll_x: bool,
     /// the `[popover]` attribute is present
     #[serde(default)]
     pub popover: bool,
@@ -115,10 +138,29 @@ pub struct DesignSnapshot {
     pub image: Option<DImage>,
     #[serde(default)]
     pub completeness: DCompleteness,
+    /// what the capture itself warned about (still loading, truncated, a wait target that never appeared)
+    #[serde(default)]
+    pub warnings: Vec<String>,
+    /// the capture looked like a loading screen when it was taken
+    #[serde(default)]
+    pub loading: bool,
     pub nodes: Vec<DNode>,
 }
 
 impl DesignSnapshot {
+    /// the node has an ancestor that scrolls sideways on its own (its overflow is not the page's)
+    pub(crate) fn has_scroll_x_ancestor(&self, mut n: usize) -> bool {
+        loop {
+            let Some(node) = self.nodes.get(n) else { return false };
+            if node.p < 0 {
+                return false;
+            }
+            n = node.p as usize;
+            if self.nodes.get(n).is_some_and(|a| a.scroll_x) {
+                return true;
+            }
+        }
+    }
     pub fn problems(&self) -> Vec<String> {
         let mut p = vec![];
         if self.schema != DESIGN_SCHEMA {
@@ -149,7 +191,11 @@ impl DesignSnapshot {
     pub fn is_phone(&self) -> bool {
         self.width <= 767.0
     }
-    fn contains(&self, anc: usize, mut n: usize) -> bool {
+    /// `phone` (up to 767 px), `tablet` (768-1023) or `desktop` (1024 and up): the width class two captures are paired by
+    pub fn width_class(&self) -> &'static str {
+        width_class_of(self.width)
+    }
+    pub(crate) fn contains(&self, anc: usize, mut n: usize) -> bool {
         while let Some(node) = self.nodes.get(n) {
             if node.p < 0 {
                 return false;
@@ -161,7 +207,7 @@ impl DesignSnapshot {
         }
         false
     }
-    fn descendants(&self, of: usize) -> impl Iterator<Item = &DNode> {
+    pub(crate) fn descendants(&self, of: usize) -> impl Iterator<Item = &DNode> {
         self.nodes
             .iter()
             .filter(move |n| n.i != of && self.contains(of, n.i))
@@ -217,7 +263,25 @@ fn px(s: &str) -> Option<f64> {
     let t = s.trim().strip_suffix("px")?;
     t.parse::<f64>().ok().filter(|v| v.is_finite())
 }
-fn label(n: &DNode) -> String {
+/// A modal docked to the bottom is a sheet below this share of the viewport height; above it, a full-screen modal.
+const SHEET_MAX_HEIGHT: f64 = 0.85;
+/// A dimmed backdrop: a fixed or absolute box covering the viewport (at least 95% each way), painted with a translucent
+/// colour, that comes before the node in document order (and may hold it).
+fn has_backdrop(s: &DesignSnapshot, of: usize) -> bool {
+    s.nodes.iter().any(|b| {
+        b.i < of
+            && b.p >= 0
+            && matches!(b.pos.as_deref(), Some("fixed" | "absolute"))
+            && b.r#box[2] >= s.width * 0.95
+            && b.r#box[3] >= s.height * 0.95
+            && b.r#box[1] <= EDGE_SLACK
+            && b.s
+                .get("background-color")
+                .and_then(|c| super::ui_checks::parse_color(c))
+                .is_some_and(|c| c.a > 0.0 && c.a < 1.0)
+    })
+}
+pub(crate) fn label(n: &DNode) -> String {
     match (&n.id, &n.role) {
         (Some(i), _) if !i.is_empty() => format!("{}#{i}", n.tag),
         (_, Some(r)) if !r.is_empty() => format!("{}[{r}]", n.tag),
@@ -327,7 +391,13 @@ pub fn derive_regions(s: &DesignSnapshot) -> Vec<SRegion> {
             && n.r#box[1] >= 0.0
             && n.r#box[0] + n.r#box[2] <= vw + EDGE_SLACK
             && n.r#box[1] + n.r#box[3] <= vh + EDGE_SLACK;
-        if !(dialog || pop || floating) || overlays.iter().any(|&o| s.contains(o, n.i)) {
+        // a fixed box docked to the bottom edge that is a modal (aria-modal) or sits over a dimmed backdrop is a sheet,
+        // whatever it holds: its links are choices in a dialog, not a navigation (a sign-up sheet is not a tab bar)
+        let docked_fixed_bottom = n.pos.as_deref() == Some("fixed")
+            && n.r#box[1] + n.r#box[3] >= vh - EDGE_SLACK
+            && n.r#box[2] >= vw * BAR_MIN_WIDTH;
+        let sheet_like = docked_fixed_bottom && (n.modal || has_backdrop(s, n.i));
+        if !(dialog || pop || floating || sheet_like) || overlays.iter().any(|&o| s.contains(o, n.i)) {
             continue;
         }
         let b = n.r#box;
@@ -340,8 +410,8 @@ pub fn derive_regions(s: &DesignSnapshot) -> Vec<SRegion> {
             ("popover", "a fixed box floating clear of the edges")
         } else if pop && !dialog {
             ("popover", "popover or menu role")
-        } else if docked_bottom && !n.modal {
-            ("sheet", "dialog docked to the bottom edge")
+        } else if docked_bottom && (!n.modal || b[3] < vh * SHEET_MAX_HEIGHT) {
+            ("sheet", "dialog or backdrop box docked to the bottom edge")
         } else if (n.modal || share >= MODAL_MIN_SHARE) && !docked_side {
             ("modal", "dialog covering the viewport or aria-modal")
         } else if docked_side && s.is_phone() {
@@ -933,6 +1003,8 @@ mod tests {
             archetype: None,
             image: None,
             completeness: Default::default(),
+            warnings: vec![],
+            loading: false,
             nodes,
         }
     }
@@ -960,6 +1032,57 @@ mod tests {
         let mut v = root(390.0, 844.0);
         v.extend([bar, n(3, 1, "main", [0.0, 0.0, 390.0, 788.0])]);
         snap(390.0, 844.0, v)
+    }
+    /// a phone page with a dimmed backdrop and a short fixed box docked to the bottom that holds three links
+    /// (Google, Apple, e-mail): a sign-up sheet, not a bottom navigation
+    fn signup_sheet(role: Option<&str>, modal: bool, backdrop: bool) -> DesignSnapshot {
+        let mut v = root(390.0, 844.0);
+        v.push(n(2, 1, "main", [0.0, 0.0, 390.0, 844.0]));
+        let mut next = 3;
+        let mut parent = 1;
+        if backdrop {
+            let mut b = n(next, 1, "div", [0.0, 0.0, 390.0, 844.0]);
+            b.pos = Some("fixed".into());
+            b.s.insert("background-color".into(), "rgba(0, 0, 0, 0.5)".into());
+            v.push(b);
+            parent = next as i64;
+            next += 1;
+        }
+        let mut sheet = n(next, parent, "div", [0.0, 690.0, 390.0, 154.0]);
+        sheet.pos = Some("fixed".into());
+        sheet.role = role.map(String::from);
+        sheet.modal = modal;
+        v.push(sheet);
+        for (k, name) in ["Continue with Google", "Continue with Apple", "Use e-mail"].iter().enumerate() {
+            let mut a = n(next + 1 + k, next as i64, "a", [16.0, 700.0 + 44.0 * k as f64, 358.0, 40.0]);
+            a.name = Some((*name).into());
+            v.push(a);
+        }
+        snap(390.0, 844.0, v)
+    }
+    #[test]
+    fn a_fixed_bottom_box_over_a_backdrop_is_a_sheet_not_a_bottom_nav() {
+        let st = derive_structure(&signup_sheet(None, false, true));
+        let kinds: Vec<&str> = st.regions.iter().map(|r| r.kind.as_str()).collect();
+        assert!(kinds.contains(&"sheet"), "{kinds:?}");
+        assert!(!kinds.contains(&"bottombar"), "{kinds:?}");
+        assert_ne!(st.nav_placement, "bottom");
+        assert_eq!(st.details_open, "sheet");
+    }
+    #[test]
+    fn a_fixed_bottom_box_with_aria_modal_is_a_sheet_without_a_backdrop() {
+        let st = derive_structure(&signup_sheet(None, true, false));
+        let kinds: Vec<&str> = st.regions.iter().map(|r| r.kind.as_str()).collect();
+        assert!(kinds.contains(&"sheet") && !kinds.contains(&"bottombar"), "{kinds:?}");
+        let st = derive_structure(&signup_sheet(Some("dialog"), false, false));
+        assert!(st.regions.iter().any(|r| r.kind == "sheet"));
+        assert_ne!(st.nav_placement, "bottom");
+    }
+    #[test]
+    fn the_same_box_without_a_backdrop_or_dialog_semantics_stays_a_bottom_bar() {
+        let st = derive_structure(&signup_sheet(None, false, false));
+        assert!(st.regions.iter().any(|r| r.kind == "bottombar"), "{:?}", st.regions);
+        assert!(!st.regions.iter().any(|r| r.kind == "sheet"));
     }
     #[test]
     fn rail_list_main_desktop() {

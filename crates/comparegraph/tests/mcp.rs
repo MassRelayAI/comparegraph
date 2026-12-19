@@ -361,3 +361,34 @@ fn impact_and_repos_take_limit_and_cursor_over_mcp() {
     }
     assert!(tool_env(&out[1])["data"]["summary"]["total"].is_number());
 }
+
+#[test]
+fn the_check_run_queries_answer_over_mcp_with_the_cli_envelope() {
+    // a workspace with one scored file run of a weighted category rubric; no store, no clone
+    let ws = tempfile::tempdir().unwrap();
+    let rub = ws.path().join("chk-x.md");
+    std::fs::write(&rub, "---\nrubric: chk-x\ncategory: design-system\nkind: mixed\nitem: subject\nscale_min: 0\nscale_max: 10\ntarget: 7\n---\n\n| id | definition | target_means | target | applies_to | weight |\n|---|---|---|---|---|---|\n| type_scale | font sizes | <= 12 | 7 | * | 2 |\n| colours | colours | measured | 7 | * | 1 |\n").unwrap();
+    let csv = ws.path().join("r1.csv");
+    std::fs::write(&csv, "item,dimension,score,value,note\nours,type_scale,5,14,14 sizes\nours,colours,,19,measured only\n").unwrap();
+    for args in [vec!["score", "rubric", "add", rub.to_str().unwrap(), "--by", "t"], vec!["score", "score", csv.to_str().unwrap(), "--rubric", "chk-x", "--by", "t", "--date", "2026-12-19", "--round", "1"]] {
+        let o = Command::new(bin()).arg("--root").arg(ws.path()).args(&args).output().unwrap();
+        assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stdout));
+    }
+    let (ok, out) = session(ws.path(), &[
+        req(1, "tools/call", json!({"name":"comparegraph_status","arguments":{"category":"design-system"}})),
+        req(2, "tools/call", json!({"name":"comparegraph_gaps","arguments":{"top":3}})),
+        req(3, "tools/call", json!({"name":"comparegraph_status","arguments":{"nope":1}})),
+        req(4, "tools/call", json!({"name":"comparegraph_snapshot_diff","arguments":{"a":"ours","b":"explore@390x844"}})),
+    ]);
+    assert!(ok);
+    let env = |i: usize| out[i]["result"]["structuredContent"].clone();
+    assert_eq!(env(0)["verb"], "status", "{}", out[0]);
+    assert_eq!(out[0]["result"]["isError"], false);
+    let cat = env(0)["data"]["categories"][0].clone();
+    assert_eq!(cat["category"], "design-system", "{cat}");
+    assert_eq!(env(1)["verb"], "gaps");
+    assert_eq!(env(1)["data"]["items"][0]["dimension"], "type_scale", "{}", out[1]);
+    assert_eq!(out[2]["result"]["isError"], true);
+    assert!(env(2)["error"]["message"].as_str().unwrap().contains("unknown argument nope"), "{}", out[2]);
+    assert_eq!(out[3]["result"]["isError"], true, "no snapshots: refused, not guessed");
+}

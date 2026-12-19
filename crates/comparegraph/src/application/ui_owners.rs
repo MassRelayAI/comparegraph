@@ -324,7 +324,8 @@ impl Web {
     /// Every JSX `<Route>` of the web source, nested paths joined, layouts recorded.
     fn route_table(&self) -> Vec<RouteRow> {
         let path_re = Regex::new(r#"\bpath\s*=\s*(?:\{\s*)?["'`]([^"'`]*)["'`]"#).unwrap();
-        let el_re = Regex::new(r"\belement\s*=\s*\{\s*<\s*([A-Za-z_][\w.]*)").unwrap();
+        // `element={<Page />}`, or a fragment `element={<><Page /><Aside /></>}` whose first component is the page
+        let el_re = Regex::new(r"\belement\s*=\s*\{\s*(?:<\s*>\s*)?<\s*([A-Za-z_][\w.]*)").unwrap();
         let comp_re = Regex::new(r"\bComponent\s*=\s*\{\s*([A-Z][\w.]*)").unwrap();
         let to_re = Regex::new(r#"\bto\s*=\s*(?:\{\s*)?["'`]([^"'`]+)["'`]"#).unwrap();
         let idx_re = Regex::new(r"\sindex(\s|/|>|=)").unwrap();

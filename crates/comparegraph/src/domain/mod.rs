@@ -4,6 +4,7 @@ pub mod licence;
 pub mod relevance;
 pub mod retention;
 pub mod ui;
+pub mod ui_checks;
 pub mod ui_design;
 pub mod ui_graph;
 pub mod ui_nav;

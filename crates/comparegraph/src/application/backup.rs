@@ -47,8 +47,10 @@ fn write_synced(p: &Path, bytes: &[u8]) -> Result<()> {
     let mut f = std::fs::File::create(p).map_err(|e| AppError::Io(p.to_path_buf(), e))?;
     f.write_all(bytes).and_then(|_| f.sync_all()).map_err(|e| AppError::Io(p.to_path_buf(), e))
 }
+/// Flush a written file to disk. Opened for writing: on Windows `sync_all` (FlushFileBuffers) on a read-only handle is
+/// "Access is denied" (os error 5), which failed every backup there.
 fn sync_file(p: &Path) -> Result<()> {
-    std::fs::File::open(p).and_then(|f| f.sync_all()).map_err(|e| AppError::Io(p.to_path_buf(), e))
+    std::fs::OpenOptions::new().write(true).open(p).and_then(|f| f.sync_all()).map_err(|e| AppError::Io(p.to_path_buf(), e))
 }
 fn counts_json(c: &[(String, i64)]) -> Value {
     Value::Object(c.iter().map(|(k, v)| (k.clone(), json!(v))).collect())

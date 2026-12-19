@@ -17,7 +17,8 @@ use std::path::PathBuf;
 #[command(
     name = "comparegraph",
     version = concat!(env!("CARGO_PKG_VERSION"), "+", env!("COMPAREGRAPH_GIT_SHA")),
-    about = "Many clones, one taxonomy, evidence on every cell"
+    about = "Many clones, one taxonomy, evidence on every cell",
+    after_help = "Scoring: `comparegraph score <scoregraph command>` runs the scoregraph command line from this binary (`comparegraph score score FILE --captures DIR`, `comparegraph score --help`).\nCheck runs and evidence: `comparegraph checks run SPEC --by WHO`, `status`, `overview`, `diff --round A B`, `gaps --top N [--facets]`, `history ITEM`, `evidence show|prune`, `facts import|list|deliberate`, `compare A B --facet F` (the scoregraph verbs of the same name)."
 )]
 pub struct Cli {
     #[arg(long, global = true, default_value = ".")]
@@ -202,6 +203,27 @@ pub enum UiCmd {
         screen: Option<String>,
         #[arg(long)]
         viewport: Option<String>,
+        /// judge every capture as this archetype (default: the capture's own, else market-screen when the page shows price buttons and a chart)
+        #[arg(long)]
+        archetype: Option<String>,
+    },
+    /// Turn the design copies of a ui root (ui/<product>/design/*.json, from tools/ui/design-capture.mjs) into ui-evidence/1 files every other ui verb reads; metrics are written unmeasured, a loading screen is filed as loading-skeleton
+    FromDesign {
+        /// only this product (default: every product with design copies)
+        #[arg(long)]
+        product: Option<String>,
+        /// write the evidence under this folder instead of the ui root (the screenshots are copied)
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// the evidence version: a digest or git sha, never `latest`
+        #[arg(long, default_value = "design-capture")]
+        version: String,
+        /// the state of a capture that is not a loading screen
+        #[arg(long, default_value = "populated")]
+        state: String,
+        /// list what would be written, write nothing
+        #[arg(long = "dry-run")]
+        dry_run: bool,
     },
     /// Two products' structure compared per screen: placement, columns, master/detail, details, and what each region became on the phone
     StructureDiff {
@@ -211,6 +233,17 @@ pub enum UiCmd {
         refp: String,
         #[arg(long)]
         screen: Option<String>,
+        /// pair a screen of ours with a reference screen of another name, `OURS=THEIRS` (repeatable); the same names pair themselves
+        #[arg(long = "pair", value_name = "OURS=THEIRS")]
+        pair: Vec<String>,
+    },
+    /// Two controls of one design copy told apart as normal sight, protanopia and deuteranopia see them: fill and ink deltaE and contrast
+    ColourVision {
+        /// a design copy (`ui/<product>/design/<screen>-<viewport>.json`)
+        file: PathBuf,
+        /// the two controls: `@N`, `#id`, `.class`, `[data-testid=x]`, `text:Yes` ... (the `capture:` selector grammar)
+        #[arg(long, num_args = 2, value_names = ["SEL_A", "SEL_B"], required = true)]
+        pair: Vec<String>,
     },
     /// The recorded walk as a map (screen, action, next screen) with the design copies attached; `--out FILE.html` writes one page with a mermaid overview
     FlowMap {
@@ -975,6 +1008,17 @@ pub enum Cmd {
 #[derive(Subcommand)]
 pub enum RubricCmd {
     /// Snapshot a rubric file (front matter and a dimension table) under `rubrics/`; a rubric is never changed in place
+    ///
+    /// The rubric file starts with a front matter between two `---` lines, one `key: value` per line, and then a pipe table:
+    ///   rubric: NAME          lowercase [a-z0-9_-]; a changed rubric is a new name
+    ///   kind: ui|engine|flow  what is scored
+    ///   item: NOUN            what one row of a scores file is (screen, engine, flow ...); the CSV column may carry this name
+    ///   scale_min: N          the lowest score a juror may give (e.g. 1)
+    ///   scale_max: N          the highest (e.g. 10); a score outside min..max is refused at import
+    ///   target: N             the default target, inside the scale; a dimension's own `target` overrides it
+    ///   aggregate: mean       optional
+    ///   description: TEXT     optional
+    /// Any other key is refused. The table is `| id | definition | target_means | target | applies_to |` (`*` applies to every item).
     Add {
         file: PathBuf,
         /// who records it (written to the action log)
@@ -989,6 +1033,17 @@ pub enum RubricCmd {
 #[allow(clippy::large_enum_variant)] // a one-shot CLI parse value: the import verb carries every flag
 pub enum ReviewsCmd {
     /// Add a rubric: `reviews rubric add FILE --by WHO`
+    ///
+    /// The rubric file starts with a front matter between two `---` lines, one `key: value` per line, and then a pipe table:
+    ///   rubric: NAME          lowercase [a-z0-9_-]; a changed rubric is a new name
+    ///   kind: ui|engine|flow  what is scored
+    ///   item: NOUN            what one row of a scores file is (screen, engine, flow ...); the CSV column may carry this name
+    ///   scale_min: N          the lowest score a juror may give (e.g. 1)
+    ///   scale_max: N          the highest (e.g. 10); a score outside min..max is refused at import
+    ///   target: N             the default target, inside the scale; a dimension's own `target` overrides it
+    ///   aggregate: mean       optional
+    ///   description: TEXT     optional
+    /// Any other key is refused. The table is `| id | definition | target_means | target | applies_to |` (`*` applies to every item).
     Rubric {
         #[command(subcommand)]
         what: RubricCmd,
@@ -996,19 +1051,22 @@ pub enum ReviewsCmd {
     /// The rubrics on file, with their dimensions and targets
     Rubrics,
     /// Record scores from a CSV as one run per juror, with each cited path and line checked at the run's commit. Never rewrites a recorded run
+    ///
+    /// Columns: an item column (`item`, or the rubric's item noun), `dimension`, `score` (a number on the rubric's scale_min..scale_max, `na` or blank), then optionally `evidence` (a `capture:FILE#selector`, `ui:`, `blob:` or path:line token in it is a citation and the cell counts as cited), `note` (the cell's prose; when absent the evidence text is the note), `refs` (`;`-separated), `sha`, `juror`, `feature`. Without a `juror` column and --juror, --by is the juror.
     Import {
         file: PathBuf,
         #[arg(long)]
         rubric: String,
-        /// the registered repo the evidence is read from
-        #[arg(long)]
-        repo: String,
+        /// the registered repo the evidence is read from (with --captures: a label for the run, default `captures`)
+        #[arg(long, required_unless_present = "captures")]
+        repo: Option<String>,
         /// who records it (written to the action log)
         #[arg(long)]
         by: String,
         /// the commit the evidence is checked at (a `sha` column may give it instead; one commit per run)
         #[arg(long)]
         sha: Option<String>,
+        /// who scored (default: --by, or the `juror` column of a row); one run per juror
         #[arg(long)]
         juror: Option<String>,
         /// free text: which model or person produced the scores
@@ -1038,6 +1096,9 @@ pub enum ReviewsCmd {
         /// the folder holding ui/ that `ui:` and `blob:` references are read from
         #[arg(long = "ui-root")]
         ui_root: Option<PathBuf>,
+        /// score from capture files alone: the folder holding `ui/<product>/design/*.json`; no registered repo, clone, commit or .comparegraph store is needed, and the evidence is `capture:FILE#selector` (the file under this folder; the selector `@N`, `tag#id`, `tag@role` or `tag`)
+        #[arg(long, conflicts_with_all = ["sha", "evidence_base"])]
+        captures: Option<PathBuf>,
         /// check everything, resolve every reference, write nothing
         #[arg(long = "dry-run")]
         dry_run: bool,
@@ -1423,7 +1484,9 @@ fn verb_of(c: &Cmd) -> &'static str {
             UiCmd::Path { .. } => "ui-path",
             UiCmd::GraphDiff { .. } => "ui-graph-diff",
             UiCmd::Structure { .. } => "ui-structure",
+            UiCmd::FromDesign { .. } => "ui-from-design",
             UiCmd::StructureDiff { .. } => "ui-structure-diff",
+            UiCmd::ColourVision { .. } => "ui-colour-vision",
             UiCmd::FlowMap { .. } => "ui-flow-map",
             UiCmd::Journey { .. } => "ui-journey",
             UiCmd::Coverage { .. } => "ui-coverage",
@@ -1433,7 +1496,38 @@ fn verb_of(c: &Cmd) -> &'static str {
     }
 }
 
+/// The scoregraph verbs `comparegraph` answers under their own name (none of them is a comparegraph verb).
+pub const SCORE_VERBS: [&str; 10] = ["checks", "evidence", "status", "overview", "diff", "gaps", "history", "facts", "compare", "snapshot"];
+
+/// `comparegraph score ARGS...` and `comparegraph scoregraph ARGS...` are `scoregraph ARGS...`: the same scoring command line, in process, so a
+/// machine with only this binary installed scores a round (`comparegraph score score FILE --captures DIR ...`). Anything else is not an alias.
+pub fn score_alias(args: &[std::ffi::OsString]) -> Option<Vec<std::ffi::OsString>> {
+    // comparegraph's own global flags may come first; `--root` is shared with scoregraph and travels, the rest is dropped
+    let (mut i, mut kept) = (1, vec![]);
+    while let Some(a) = args.get(i).and_then(|a| a.to_str()).filter(|a| a.starts_with("--")) {
+        let takes_value = !a.contains('=') && !matches!(a, "--pretty" | "--allow-unverified");
+        if a == "--root" || a.starts_with("--root=") {
+            kept.extend(args[i..(i + 1 + usize::from(takes_value)).min(args.len())].iter().cloned());
+        }
+        i += 1 + usize::from(takes_value);
+    }
+    match args.get(i).and_then(|a| a.to_str()) {
+        Some("score" | "scoregraph") => Some(std::iter::once("scoregraph".into()).chain(kept).chain(args[i + 1..].iter().cloned()).collect()),
+        // the check-run and query verbs (CG2) are scoregraph's too, under their own names: `comparegraph checks run SPEC`, `comparegraph status`
+        Some(v) if SCORE_VERBS.contains(&v) => Some(std::iter::once("scoregraph".into()).chain(kept).chain(args[i..].iter().cloned()).collect()),
+        _ => None,
+    }
+}
+
 pub fn run() -> i32 {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if let Some(rest) = score_alias(&args) {
+        use std::io::Write;
+        let o = scoregraph::run_args(rest);
+        let _ = std::io::stdout().lock().write_all(o.stdout.as_bytes());
+        let _ = std::io::stderr().lock().write_all(o.stderr.as_bytes());
+        return o.code;
+    }
     crate::application::register_engine();
     let cli = Cli::parse();
     if cli.allow_unverified {
@@ -1504,6 +1598,14 @@ pub fn run() -> i32 {
         Cmd::Reviews { what: ReviewsCmd::Gate { .. } | ReviewsCmd::Rules { .. } | ReviewsCmd::PrivacyCheck { .. }, .. } => comparegraph_score::improve::exit_code(&env.data),
         _ => 0,
     }
+}
+
+/// Check-run evidence for `doctor`: the built-in driver (always) and REA, optional, with the version found and the one tested.
+fn evidence_providers() -> serde_json::Value {
+    serde_json::json!([
+        { "name": "built-in", "driver": "tools/checks/measure.mjs", "status": "default (frozen: bug fixes only)" },
+        { "name": "rea", "import": "checks import-rea BUNDLE --item I --by W", "detected": comparegraph_score::rea::detect() },
+    ])
 }
 
 /// `doctor --brief`: empty without a store; otherwise the repo count and the server registration of each detected client.
@@ -1690,7 +1792,7 @@ pub fn envelope_for(cli: &Cli) -> Envelope {
             let conf = if matches!(
                 cli.cmd,
                 Cmd::Check { .. } | Cmd::Claims { .. } | Cmd::Matrix { .. } | Cmd::Parity { .. } | Cmd::Surfaces { .. } | Cmd::Governance { .. } | Cmd::Delta { .. } | Cmd::Health { .. }
-                    | Cmd::Ui { what: UiCmd::Diff { .. } | UiCmd::Matrix { .. } | UiCmd::NavDiff { .. } | UiCmd::NetDiff { .. } | UiCmd::GraphDiff { .. } | UiCmd::Verify { .. } | UiCmd::StructureDiff { .. }, .. }
+                    | Cmd::Ui { what: UiCmd::ColourVision { .. } | UiCmd::Diff { .. } | UiCmd::Matrix { .. } | UiCmd::NavDiff { .. } | UiCmd::NetDiff { .. } | UiCmd::GraphDiff { .. } | UiCmd::Verify { .. } | UiCmd::StructureDiff { .. }, .. }
             ) {
                 "derived"
             } else if matches!(cli.cmd, Cmd::Scorecard { .. }) || matches!(cli.cmd, Cmd::Reviews { what: ReviewsCmd::Import { .. } | ReviewsCmd::Runs { .. } | ReviewsCmd::Show { .. } | ReviewsCmd::Gap { .. } | ReviewsCmd::Check { .. } | ReviewsCmd::Findings { .. } | ReviewsCmd::Trend { .. } | ReviewsCmd::Next { .. } | ReviewsCmd::Gate { .. } | ReviewsCmd::Index { .. }, .. }) {
@@ -2369,8 +2471,22 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
                 UiCmd::Graph { product, viewport, seat } => crate::application::ui_graph::graph(ur, m, product, vp(viewport), vp(seat))?,
                 UiCmd::Path { product, from, to, viewport, seat, max_len } => crate::application::ui_graph::path(ur, m, product, from, to, vp(viewport), vp(seat), *max_len)?,
                 UiCmd::GraphDiff { ours, refp, viewport, seat, ref_seat, tree } => crate::application::ui_graph::graph_diff(ur, m, ours, refp, vp(viewport), vp(seat), vp(ref_seat), vp(tree))?,
-                UiCmd::Structure { product, screen, viewport } => crate::application::ui_structure::structure(ur, m, product, vp(screen), vp(viewport))?,
-                UiCmd::StructureDiff { ours, refp, screen } => crate::application::ui_structure::structure_diff_verb(ur, m, ours, refp, vp(screen))?,
+                UiCmd::Structure { product, screen, viewport, archetype } => crate::application::ui_structure::structure(ur, m, product, vp(screen), vp(viewport), vp(archetype))?,
+                UiCmd::FromDesign { product, out, version, state, dry_run } => crate::application::ui_from_design::from_design(
+                    ur,
+                    out.as_deref().unwrap_or(ur.as_ref()),
+                    m,
+                    &crate::application::ui_from_design::ConvertOpts { product: product.as_deref(), version, state, dry_run: *dry_run },
+                )?,
+                UiCmd::StructureDiff { ours, refp, screen, pair } => {
+                    let pairs = pair
+                        .iter()
+                        .map(|p| p.split_once('=').filter(|(a, b)| !a.is_empty() && !b.is_empty()).map(|(a, b)| (a.to_string(), b.to_string())).ok_or_else(|| AppError::InvalidArguments(format!("--pair `{p}` is not OURS=THEIRS")))
+                        )
+                        .collect::<std::result::Result<Vec<_>, _>>()?;
+                    crate::application::ui_structure::structure_diff_verb(ur, m, ours, refp, vp(screen), &pairs)?
+                }
+                UiCmd::ColourVision { file, pair } => crate::application::ui_structure::colour_vision_verb(file, &pair[0], &pair[1])?,
                 UiCmd::FlowMap { product, viewport, seat, out } => crate::application::ui_structure::flow_map(ur, m, product, vp(viewport), vp(seat), out.as_deref())?,
                 UiCmd::Journey { journey, products } => {
                     let ps: Vec<String> = products.as_deref().map(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default();
@@ -2397,13 +2513,13 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
             match what {
                 ReviewsCmd::Rubric { what: RubricCmd::Add { file, by, dry_run } } => rw::rubric_add(&cli.root, rr, file, by, *dry_run)?,
                 ReviewsCmd::Rubrics => rw::rubrics(&cli.root, rr)?,
-                ReviewsCmd::Import { file, rubric, repo, by, sha, juror, model, kind, round, date, evidence_base, alias, supersedes, findings, ui_root, dry_run, redact } => rw::import(
+                ReviewsCmd::Import { file, rubric, repo, by, sha, juror, model, kind, round, date, evidence_base, alias, supersedes, findings, ui_root, captures, dry_run, redact } => rw::import(
                     &cli.root,
                     rr,
                     &rw::ImportOpts {
                         file,
                         rubric,
-                        repo,
+                        repo: repo.as_deref().unwrap_or("captures"),
                         by,
                         sha: sha.as_deref(),
                         juror: juror.as_deref(),
@@ -2416,8 +2532,12 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
                         supersedes: supersedes.as_deref(),
                         findings: findings.as_deref(),
                         ui_root: ui_root.as_deref(),
+                        captures: captures.as_deref(),
                         dry_run: *dry_run,
                         redact: *redact,
+                        detached: false,
+                        rerun: false,
+                        only_listed: false,
                     },
                 )?,
                 ReviewsCmd::Runs { rubric, repo, limit } => rw::runs(&cli.root, rr, rubric.as_deref(), repo.as_deref(), *limit)?,
@@ -2548,10 +2668,11 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
             if !ctx.explicit_bin && ctx.dev_build {
                 limitations.push(serde_json::json!({ "code": "dev_build", "detail": "compared against a binary in a build directory; pass --bin <installed path>" }));
             }
+            let evidence_providers = evidence_providers();
             let clients: Vec<_> = setup::registrations(&ctx).iter().chain(setup::extra_registrations(&ctx).iter()).map(|r| r.to_json(false)).collect();
             if !cli.root.join(".comparegraph").join("comparegraph.db").is_file() {
                 return Ok(Ok(
-                    serde_json::json!({ "store": null, "schema_version": null, "repos": 0, "unmapped_roots": [], "providers": providers, "external_providers": external, "clients": clients, "limitation_items": limitations }),
+                    serde_json::json!({ "store": null, "schema_version": null, "repos": 0, "unmapped_roots": [], "providers": providers, "external_providers": external, "evidence_providers": evidence_providers, "clients": clients, "limitation_items": limitations }),
                 ));
             }
             let store = Store::open_existing(&cli.root)?;
@@ -2566,7 +2687,7 @@ fn dispatch_inner(cli: &Cli) -> Result<Result<serde_json::Value, Failure>, AppEr
                 Ok(g) => serde_json::json!({ "actions": g.actions, "chain_ok": g.ok(), "broken_at": g.broken_at.map(|b| b.line), "archived": g.archived }),
                 Err(e) => serde_json::json!({ "error": e.to_string() }),
             };
-            serde_json::json!({ "store": store.path(), "schema_version": store.schema_version()?, "repos": repos.len(), "unmapped_roots": unmapped, "providers": providers, "external_providers": external, "clients": clients, "governance": governance, "limitation_items": limitations })
+            serde_json::json!({ "store": store.path(), "schema_version": store.schema_version()?, "repos": repos.len(), "unmapped_roots": unmapped, "providers": providers, "external_providers": external, "evidence_providers": evidence_providers, "clients": clients, "governance": governance, "limitation_items": limitations })
         }
         Cmd::Setup { client, scope, apply, force, bin, no_rules, no_hook } => {
             let scope = match scope.as_str() {

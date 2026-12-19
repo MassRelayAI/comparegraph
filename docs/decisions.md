@@ -828,3 +828,27 @@ reads a review (`tests/reviews.rs`: claims, matrix and the CSV export are byte-i
 - **A rule is accepted red first.** `rules accept` takes a rule only when its self-test fails red and passes green and it fails on
   the product's facts today; a rule that passes today marks its feedback `not-reproduced` and is refused.
 - **Not ported**: the input adapters and the SQLite score ledger (reasons in `docs/dev/score-split.md` §4).
+
+## Design-copy checks and capture-only reviews (2026-12-18) - provisional
+Found comparing an app with two reference sites. Every choice below is a default a caller can override.
+- **A converter, not a second reader.** `ui from-design` writes ui-evidence/1 rather than teaching each ui verb a second file format; the metrics stay unmeasured (null) because a design copy has no probe counts, and a verdict invented from geometry would look like a probe result.
+- **Sheet over nav.** A fixed bottom box is a sheet when it is aria-modal (and under 85% of the viewport height) or a translucent full-viewport fixed or absolute box comes before it. Without either it stays a bottom bar.
+- **Phone checks** judge viewports of 767px or less: tap target short side 44px (WCAG 2.5.5), fixed chrome at most 25% of the height, no box past the right edge unless inside its own sideways scroller. The 25% is a house limit, not a standard.
+- **Colour vision** compares the colours of paired labels (yes/no, buy/sell, up/down, long/short, over/under, win/lose, bull/bear, gain/loss) after Machado 2009 simulation at severity 1.0; a pair passes at contrast 3:1 (WCAG 1.4.11) or CIE76 delta E 30. Only RGB colours are read.
+- **market-screen** is judged from names, not classes: price buttons are interactive boxes whose first word is an outcome word and that carry a digit. A page that words them otherwise needs `--archetype market-screen` and will fail `outcomePriceButtons`, which says what it looked for.
+- **Capture-only reviews** pin a run to the sha256 of the capture files it cites instead of a commit; with no store the run files are written and nothing is pinned in a store or logged (stated in `limitation_items`).
+- **`comparegraph score` is the scoregraph command line (2026-12-18, provisional).** `scoregraph` moved from a dev-dependency to a dependency of the
+  `comparegraph` package (a path crate of this workspace: no new third-party crate, the lock lists the same packages), and `comparegraph score ...` /
+  `comparegraph scoregraph ...` call `scoregraph::run_args` in process. One `cargo install --path crates/comparegraph` then gives both; the separate
+  `scoregraph` binary stays for installs that want scoring alone, and the boundary check (the scoring side links no comparing code) is unchanged.
+- **Capture pairing is by width class, and it is said (2026-12-18, provisional).** `ui structure-diff` pairs the widest capture of each class (phone up to
+  767, tablet 768-1023, desktop 1024 and up) and states both viewports; `ui system` falls back to the widest desktop capture when 1440x900 is absent.
+
+## Check runs, evidence and snapshots (2026-12-19) - provisional
+Found turning an app's design, flow and engine studies into re-runnable checks (lane CG2).
+- **The engine spawns a driver; it does not browse.** `checks run` starts the command the spec names (`"driver": ["node", "measure.mjs"]`, or `COMPAREGRAPH_CHECK_DRIVER`) and reads the bundle it writes (`check-measured/1`). The engine keeps its rule of no network call and no new dependency; the browser, Playwright and the page are the driver's, and a failed driver is `provider_unavailable` with its stderr.
+- **Scores come from the spec, not the engine.** A measure's bands (`le|lt|ge|gt|eq` + `score`, then `else`) turn a value into a score; the spec's sha256 is the run's model. `else` catches a number or a yes/no only: a value in words stays measured. Several contexts (viewports, themes) aggregate as the worst unless the measure says `mean` or `best`.
+- **Lean evidence by default.** Per cell a crop and a 2 KB `outerHTML`; per context one page shot; page HTML only with `--keep-html`; content-addressed blobs; `evidence prune --keep-rounds N` drops only page shots and page HTML of older rounds.
+- **A run of a category rubric scores what it lists.** A category rubric (cg2-*, chk-*) holds the dimensions of several studies; `--only-listed` (and every check run) makes a run complete for the dimensions it names, and each study is its own series (rubric, repo, juror) in `status`, `gaps` and `diff`.
+- **Snapshots are HAR files with a manifest.** The HAR keeps the bodies (needed to replay); the manifest cites request lines and body hashes only, names its parent evidence and says whether every body was captured. A diff over a missing body is `unknown`, never `same`. A HAR over 64 MiB is refused. Snapshots are not pruned by `evidence prune`.
+- **Unobserved is unknown.** A fact whose value was not observed has presence `unknown-coverage`; `compare` answers `unknown` for it on either side, never `same`, `only_a` or `only_b`.

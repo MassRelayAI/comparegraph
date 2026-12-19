@@ -3,7 +3,7 @@
 The tools `comparegraph mcp` serves. [`catalog.json`](catalog.json) is the machine-readable source for the tool list and the error codes; `comparegraph catalog --check` fails when it drifts from the code.
 
 `comparegraph mcp` speaks JSON-RPC 2.0 over stdio, one object per line, protocol `2025-06-18`. Every tool returns the same
-envelope as the CLI. 54 tools: 53 read-only, one write (`comparegraph_claim`). The list is generated into
+envelope as the CLI. 67 tools: 66 read-only, one write (`comparegraph_claim`). The list is generated into
 [`docs/catalog.json`](catalog.json) and checked in CI by `comparegraph catalog --check`.
 
 | Tool | Answers | Key arguments |
@@ -52,6 +52,19 @@ envelope as the CLI. 54 tools: 53 read-only, one write (`comparegraph_claim`). T
 | `comparegraph_reviews_check` | Scored reviews: every run against its files and the clone (pins, rubric hashes, each reference at the run's commit, fix commits); problems answer `check_failed`; `aged_cells` is the re-score list | optional `against`, `ui_root`, `reviews_root` |
 | `comparegraph_reviews_findings` | Scored reviews: findings with their status per run and their trail across rounds | optional `rubric`, `run`, `open`, `limit`, `reviews_root` |
 | `comparegraph_reviews_trend` | Scored reviews: scores over time, one series per rubric, repo, item and dimension | optional `rubric`, `item`, `dimension`, `limit`, `reviews_root` |
+| `comparegraph_status` | Check runs and reviews: per category and item, the weighted mean against the target, below-target, measured-only and missing cells, top gaps | optional `item`, `category`, `top`, `reviews_root` |
+| `comparegraph_overview` | Check runs and reviews: every subject side by side, one row per category and dimension | optional `reviews_root` |
+| `comparegraph_diff` | Check runs and reviews: what changed between rounds `a` and `b` (score, value, note, time, evidence id per cell) | `a`, `b`; optional `rubric`, `item`, `all`, `reviews_root` |
+| `comparegraph_gaps` | Check runs and reviews: cells below target by weighted gap; with `facets`, fact differences of ours against the references (deliberate ones kept apart) | optional `top`, `item`, `category`, `facets`, `ours`, `refs`, `reviews_root` |
+| `comparegraph_history` | Check runs and reviews: an item's points across rubrics, following its former names | `item`; optional `dimension`, `reviews_root` |
+| `comparegraph_evidence_show` | Check runs: per cell the description, value, score, verdict and per context the time, selector, crop, snippet and page shot | `run` (a run id or a rubric); optional `item`, `dimension`, `reviews_root` |
+| `comparegraph_compare` | Subject facts of two items side by side per facet (nav, tokens, layout, cards, flows, shapes, anatomy, rules), cell by cell, with positions, status and evidence | `a`, `b`; optional `facet`, `key`, `viewport`, `state`, `variant`, `status`, `latest_only`, `reviews_root` |
+| `comparegraph_facts_list` | Subject facts: per item and facet the latest set of every source combined, sources listed, disagreeing cells counted | optional `item`, `facet`, `latest_only`, `reviews_root` |
+| `comparegraph_facts_query` | Subject facts: one item's facts in reading order with position, viewport, state, variant, status, seen-at and source | `item`; optional `facet`, `key`, `viewport`, `state`, `variant`, `region`, `contains`, `latest_only`, `reviews_root` |
+| `comparegraph_facts_changes` | Subject facts: what changed for an item since a date, a round or another item's latest set | `item`, `since`; optional `facet`, `latest_only`, `reviews_root` |
+| `comparegraph_facts_register` | Subject facts: the parity register of a pair (element, theirs, ours, status, reason, evidence, seen-at) | `a`, `b`; optional `facet`, `latest_only`, `reviews_root` |
+| `comparegraph_snapshot_list` | Replayable web snapshots: each stored page capture (HAR) with its time, request count and completeness | optional `item`, `reviews_root` |
+| `comparegraph_snapshot_diff` | Replayable web snapshots: changed, same or unknown between two captures of a page | `a`; optional `b`, `reviews_root` |
 | `comparegraph_ui_limits` | UI evidence: every cap the ui tools apply (max_nodes, file size, page size, path length), its unit and what is reported when it is hit | none |
 | `comparegraph_claim` | **Write.** Record a claim | `repo`, `feature`, `family`, `verdict`, `author`, `at[]`, `searched`, `read_hits[]` (the `read_set.candidates` names, after opening each), `note`; optional `surface` (real, sample, mockup or missing) and `layer` (backend, web or phone) |
 | `comparegraph_traverse` | Reachable nodes, summary first, then one page by path confidence | `repo`, `qualified_name`, `direction`, `depth` (max 10), `max_nodes` (max 2000), `kinds`, `min_confidence`, `limit`, `cursor` |
@@ -61,7 +74,7 @@ envelope as the CLI. 54 tools: 53 read-only, one write (`comparegraph_claim`). T
 | `comparegraph_dead_code` | Dead-code candidates (never proof) | `repo`, `limit`, `cursor`, `min_confidence`, `ref` |
 | `comparegraph_delta` | What a branch introduced since the merge base and whether base has it now: added, changed, removed, each `on_base` yes / no / unknown (`via`, `why`), the work outside symbols (`branch.residue`), the exact share (unknown counts against it) and `unknown {count, by_why}` (any unknown, or a null share: a person reads the branch before it is retired); every yes is checked against git's merge (`merge_changes_file`, `merge_conflict`), work base merged and took back is one `merged_into_base_before` item (`shallow_history` when the clone is shallow); a 1.0 means git's merge of the branch into base would change nothing on base, and every change is accounted for; any branch base ever merged before, and joined or shallow histories, always carry one unknown `merged_into_base_before` item; a 1.0 does not prove base never reverted a fast-forwarded branch's work, stale conflicts, features, files base deleted or rewrote among the branch's (facts, no verdict; refs built with `build --ref`, or `build_missing`/`refresh` WRITE them) | `repo`, `base`, `head`, `family`, `max_nodes`, `whole_tree`, `build_missing`, `refresh` |
 | `comparegraph_health` | Structural findings with evidence: cycles, dead imports, duplicate bodies, size and coupling outliers, boundary violations, dead-code candidates | `repo`, `limit` |
-| `comparegraph_doctor` | Store and provider status | none |
+| `comparegraph_doctor` | Store, provider and evidence-provider status (built-in driver; REA found or not, its version) | none |
 
 There is no `decide` tool: adopting or rejecting a clone is a human act on the CLI. For the same reason the store-safety
 writes (`backup`, `restore-store`, `gc`, `archive`, `restore`, `check --mark`, `reviews rubric add`, `reviews import`) have no tool: they are CLI only, dry-run by

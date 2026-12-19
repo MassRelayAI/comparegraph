@@ -235,6 +235,19 @@ fn calls() -> Vec<(&'static str, Value, usize)> {
         ("comparegraph_ui_journey", json!({"journey":"j1"}), 0),
         ("comparegraph_ui_coverage", json!({"run":"run-a"}), 0),
         ("comparegraph_ui_verify", json!({"run_a":"run-a","run_b":"run-b"}), 0),
+        ("comparegraph_status", json!({}), 0),
+        ("comparegraph_overview", json!({}), 0),
+        ("comparegraph_diff", json!({"a":1,"b":2}), 0),
+        ("comparegraph_gaps", json!({"top":3,"facets":true}), 0),
+        ("comparegraph_history", json!({"item":"ours"}), 0),
+        ("comparegraph_evidence_show", json!({"run":"chk-x"}), 0),
+        ("comparegraph_compare", json!({"a":"ours","b":"refsite","facet":"nav"}), 0),
+        ("comparegraph_facts_list", json!({}), 0),
+        ("comparegraph_facts_query", json!({"item":"ours","facet":"nav","state":"guest","latest_only":true}), 0),
+        ("comparegraph_facts_changes", json!({"item":"ours","since":"2026-01-01"}), 0),
+        ("comparegraph_facts_register", json!({"a":"ours","b":"ref"}), 0),
+        ("comparegraph_snapshot_list", json!({}), 0),
+        ("comparegraph_snapshot_diff", json!({"a":"ours","b":"explore@390x844"}), 0),
     ]
 }
 
@@ -338,7 +351,9 @@ fn the_advertised_schemas_are_compact_and_share_their_definitions() {
         assert!(s.len() <= 1700, "{} output schema is {} bytes", t["name"], s.len());
         assert!(t["outputSchema"]["$defs"].is_object());
     }
-    assert!(total <= 75_000, "all output schemas together are {total} bytes");
+    // the per-tool cap above is the real bound; the total grows with the tool count (75 000 was 54 tools at ~1 390 bytes each,
+    // the ten check-run tools of CG2 made it 64 at the same average, the three parity reads 67: 91 795 bytes, ~1 370 each)
+    assert!(total <= 95_000, "all output schemas together are {total} bytes");
 }
 
 #[test]

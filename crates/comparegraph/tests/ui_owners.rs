@@ -23,6 +23,7 @@ export function App() {
           <Route path="advanced" element={<Advanced />} />
         </Route>
         <Route path="/old" element={<Navigate to="/rooms/1" replace />} />
+        <Route path="/fragment/:id" element={<><Advanced /><Strip /></>} />
         {/* <Route path="/ghost" element={<Ghost />} /> */}
       </Route>
       <Route path="*" element={<NotFound />} />
@@ -63,14 +64,16 @@ fn registry() -> Value {
             { "id": "settings-advanced" },
             { "id": "old" },
             { "id": "ghost" },
-            { "id": "nowhere" }
+            { "id": "nowhere" },
+            { "id": "fragment" }
         ],
         "products": { "massrelay": { "routes": [
             { "base": "app", "pattern": "/rooms/:id", "screen": "room" },
             { "base": "app", "pattern": "/rooms", "screen": "rooms-list" },
             { "base": "app", "pattern": "/settings/advanced", "screen": "settings-advanced" },
             { "base": "app", "pattern": "/old", "screen": "old" },
-            { "base": "app", "pattern": "/ghost", "screen": "ghost" }
+            { "base": "app", "pattern": "/ghost", "screen": "ghost" },
+            { "base": "app", "pattern": "/fragment/:id", "screen": "fragment" }
         ] } }
     })
 }
@@ -329,4 +332,14 @@ fn success_answers_match_the_advertised_output_schema() {
             }
         }
     }
+}
+
+/// A route like `<Route path="q/:id" element={<><Question /><Label /></>} />`: an element that is a fragment of
+/// components maps to its first component as the page (the others render beside it), never to the catch-all.
+#[test]
+fn a_fragment_element_maps_to_its_first_component() {
+    let f = fx();
+    let v = ui(&f, &["owners", "fragment"]);
+    assert_eq!(v["data"]["pageFiles"], json!(["apps/web/src/pages/Advanced.tsx"]), "{v}");
+    assert!(!codes(&v).contains(&"route_unmapped".to_string()), "{v}");
 }

@@ -80,7 +80,9 @@ Options:
 ```text
 Record a scored round from a CSV (or a markdown table) as one run per juror, each cited path and line checked at the run's commit. A re-score is the next `--round`; a correction names `--supersedes`
 
-Usage: scoregraph score [OPTIONS] --rubric <RUBRIC> --repo <REPO> --by <BY> <FILE>
+Columns: an item column (`item`, or the rubric's item noun), `dimension`, `score` (a number on the rubric's scale_min..scale_max, `na` or blank), then optionally `evidence` (a `capture:FILE#selector`, `ui:`, `blob:` or path:line token in it is a citation and the cell counts as cited), `note` (the cell's prose; when absent the evidence text is the note), `refs` (`;`-separated), `sha`, `juror`, `feature`. Without a `juror` column and --juror, --by is the juror.
+
+Usage: scoregraph score [OPTIONS] --rubric <RUBRIC> --by <BY> <FILE>
 
 Arguments:
   <FILE>
@@ -91,7 +93,7 @@ Options:
           
 
       --repo <REPO>
-          the registered repo the evidence is read from
+          the registered repo the evidence is read from (with --captures: a label for the run, default `captures`). Without --repo and --captures the run is of files only: `file:ABS/PATH[:line]`, `url:` and `evidence:` references, no clone and no commit
 
       --by <BY>
           who records it (written to the action log)
@@ -129,11 +131,626 @@ Options:
       --ui-root <UI_ROOT>
           the folder holding ui/ that `ui:` and `blob:` references are read from
 
+      --captures <CAPTURES>
+          score from capture files alone: the folder holding `ui/<product>/design/*.json`; no registered repo, clone, commit or .comparegraph store is needed, and the evidence is `capture:FILE#selector` (the file under this folder; the selector `@N`, `tag#id`, `tag@role` or `tag`)
+
       --dry-run
           check everything, resolve every reference, write nothing
 
       --redact
           replace emails, phone numbers and long digit runs in notes and finding titles with hashed placeholders (default: refuse the run)
+
+      --rerun
+          the same rubric, repo, date, round and juror already recorded with other scores: record this as the next version (`...-v2`) superseding it, instead of refusing. A recorded run is never rewritten
+
+      --only-listed
+          the run scores the dimensions its rows name and no others (a category rubric holding several studies' dimensions)
+
+      --label <LABEL>
+          a run of files with no registered repo, under this label (default `files`): its evidence is `file:`, `url:`, `evidence:`
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## `scoregraph checks run`
+
+```text
+Spawn the spec's driver (`"driver": ["node", "measure.mjs"]`) with --spec and --out, then record its bundle as `checks record` does
+
+Usage: scoregraph checks run [OPTIONS] --by <BY> <SPEC>
+
+Arguments:
+  <SPEC>
+          
+
+Options:
+      --round <ROUND>
+          N or `next` (one more than the latest round of the spec's rubric and repo)
+          
+          [default: next]
+
+      --by <BY>
+          
+
+      --date <DATE>
+          
+
+      --keep-html
+          also store each page's raw HTML (prunable)
+
+      --rerun
+          a run of this round exists: record the next version of it
+
+      --dry-run
+          
+
+      --keep-bundle <KEEP_BUNDLE>
+          keep the driver's bundle in this folder (default: a temporary folder removed after)
+
+      --only <ONLY>
+          only these subjects (repeatable)
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph checks record`
+
+```text
+Record a measured bundle (`check-measured/1`: DIR/measured.json and its files): blobs stored once, values scored by the spec's bands, one run, one evidence manifest, fact sets
+
+Usage: scoregraph checks record [OPTIONS] --measured <MEASURED> --by <BY> <SPEC>
+
+Arguments:
+  <SPEC>
+          
+
+Options:
+      --measured <MEASURED>
+          
+
+      --round <ROUND>
+          [default: next]
+
+      --by <BY>
+          
+
+      --date <DATE>
+          
+
+      --keep-html
+          
+
+      --rerun
+          
+
+      --dry-run
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph checks import-rea`
+
+```text
+Import a REA evidence bundle (REA's `export_evidence_bundle`, evidence_format 2) as fact sets of one subject: each fact cites REA's own `ev_` id with REA's authority, confidence and limitations; a manifest records the REA version, the format and the bundle's sha256. REA is optional: the built-in driver (`checks run`) needs none
+
+Usage: scoregraph checks import-rea [OPTIONS] --by <BY> <BUNDLE>
+
+Arguments:
+  <BUNDLE>
+          
+
+Options:
+      --item <ITEM>
+          the subject of every record no --origin rule names (e.g. ours)
+
+      --origin <ORIGIN>
+          ORIGIN=ITEM (repeatable): the records of a site belong to that subject, when one REA session captured several (e.g. --origin https://site-b.example=siteb); a record of an origin no rule names, with no --item, is listed unmapped
+
+      --page <PAGE>
+          the page name in the fact keys (default: the last path segment of each captured URL)
+
+      --page-type <PAGE_TYPE>
+          the page type of every record (home, category, event, market-binary, ...): facts keyed `<type>.<fact>`; default the store's `facts page-type` rules by URL, else `<page>.<viewport>.` keys
+
+      --viewport <VIEWPORT>
+          the viewport the bundle was captured in (desktop, phone, 1280x900), when the bundle does not say: every fact carries it, so a phone capture of the same page is compared as a cell of its own
+
+      --tag <TAG>
+          real | sample | mockup
+          
+          [default: real]
+
+      --by <BY>
+          
+
+      --round <ROUND>
+          N or `next` (default next, per facet)
+
+      --date <DATE>
+          
+
+      --rea-version <REA_VERSION>
+          the REA release that exported the bundle (the bundle names none); default: the installed REA, if any
+
+      --rerun
+          
+
+      --dry-run
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph evidence show`
+
+```text
+Per cell: the description, value, score, verdict, and per context the time, viewport, theme, selector and the crop and HTML files
+
+Usage: scoregraph evidence show [OPTIONS] <RUN>
+
+Arguments:
+  <RUN>
+          a run id, or a rubric (its latest run with evidence)
+
+Options:
+      --item <ITEM>
+          
+
+      --dimension <DIMENSION>
+          
+
+      --json
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph evidence prune`
+
+```text
+The context blobs (page shots, full-page HTML) of rounds older than the last N per rubric; crops and snippets stay. A plan unless --apply
+
+Usage: scoregraph evidence prune [OPTIONS] --keep-rounds <KEEP_ROUNDS>
+
+Options:
+      --keep-rounds <KEEP_ROUNDS>
+          
+
+      --apply
+          
+
+      --json
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph snapshot list`
+
+```text
+The stored snapshots: id, page, viewport, time, request count, complete, whether the HAR is still held
+
+Usage: scoregraph snapshot list [OPTIONS]
+
+Options:
+      --item <ITEM>
+          
+
+      --json
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph snapshot diff`
+
+```text
+Did the page change? `diff A B` (two ids), `diff A` (the latest two of A's page), or `diff ITEM PAGE@VIEWPORT`
+
+Usage: scoregraph snapshot diff [OPTIONS] <A> [B]
+
+Arguments:
+  <A>
+          
+
+  [B]
+          
+
+Options:
+      --json
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph status`
+
+```text
+The latest round of every category against its target, weighted, per subject, and the biggest gaps (text; --json for the envelope)
+
+Usage: scoregraph status [OPTIONS]
+
+Options:
+      --item <ITEM>
+          
+
+      --category <CATEGORY>
+          
+
+      --top <TOP>
+          gaps listed (default 5)
+          
+          [default: 5]
+
+      --json
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph overview`
+
+```text
+Categories by subject across every rubric: the weighted mean of each latest round against its target
+
+Usage: scoregraph overview [OPTIONS]
+
+Options:
+      --json
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph diff`
+
+```text
+What changed between two rounds, cell by cell: scores, values, what was measured and when (`diff --round 1 2`)
+
+Usage: scoregraph diff [OPTIONS] --round <ROUND> <ROUND>
+
+Options:
+      --rubric <RUBRIC>
+          
+
+      --round <ROUND> <ROUND>
+          the two rounds, `--round A B`
+
+      --item <ITEM>
+          
+
+      --all
+          list unchanged cells too
+
+      --json
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph gaps`
+
+```text
+The scored cells below target in the latest rounds, largest weighted gap first; with --facets also where ours differs from the references' facts (deliberate differences left out)
+
+Usage: scoregraph gaps [OPTIONS]
+
+Options:
+      --top <TOP>
+          [default: 10]
+
+      --item <ITEM>
+          
+
+      --category <CATEGORY>
+          
+
+      --facets
+          add the fact differences of --ours against --refs
+
+      --ours <OURS>
+          [default: ours]
+
+      --refs <REFS>
+          the reference subjects (repeatable; default every subject with facts other than --ours)
+
+      --json
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph history`
+
+```text
+An item's points across every rubric it was scored in, following its `formerly` names in reviews/items.csv
+
+Usage: scoregraph history [OPTIONS] <ITEM>
+
+Arguments:
+  <ITEM>
+          
+
+Options:
+      --dimension <DIMENSION>
+          
+
+      --json
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph facts import`
+
+```text
+Record `fact-import/1` sets (one object or an array: item, facet, tag, date, facts [{key, value, evidence, confidence, authority, note}])
+
+Usage: scoregraph facts import [OPTIONS] --by <BY> <FILE>
+
+Arguments:
+  <FILE>
+          
+
+Options:
+      --by <BY>
+          
+
+      --round <ROUND>
+          N or `next` (default: the file's round, else next)
+
+      --rerun
+          
+
+      --dry-run
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph facts list`
+
+```text
+Per subject and facet: the latest set of every source combined (sources listed, cells two sources disagree on counted)
+
+Usage: scoregraph facts list [OPTIONS]
+
+Options:
+      --item <ITEM>
+          
+
+      --facet <FACET>
+          
+
+      --latest-only
+          the latest set alone, as before sources were combined
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph facts query`
+
+```text
+One subject's facts, combined across sources, in reading order (facet, viewport, region, column, order, key), with position, state, variant, seen-at and source: `facts query --item ref --facet nav --region header`
+
+Usage: scoregraph facts query [OPTIONS] --item <ITEM>
+
+Options:
+      --item <ITEM>
+          
+
+      --facet <FACET>
+          
+
+      --key <KEY>
+          a key glob (`*` any run): `portfolio.*`
+
+      --viewport <VIEWPORT>
+          facts of this viewport and facts that hold in every viewport
+
+      --state <STATE>
+          facts of this state and facts that hold in every state
+
+      --variant <VARIANT>
+          facts of this combination and facts that hold in every one
+
+      --region <REGION>
+          only facts placed in this region (header, nav, main, side, footer, toolbar, sheet, modal, overlay)
+
+      --contains <CONTAINS>
+          only facts whose value holds this text (a list element equal to it, or a text containing it)
+
+      --latest-only
+          
+
+      --json
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph facts changes`
+
+```text
+What changed for a subject since a date (`2026-12-01`), a round (`r3`) or the latest set of another subject (`item:ours`: their side since our last capture): per cell added, gone or changed, with seen-at
+
+Usage: scoregraph facts changes [OPTIONS] --item <ITEM> --since <SINCE>
+
+Options:
+      --item <ITEM>
+          
+
+      --since <SINCE>
+          
+
+      --facet <FACET>
+          
+
+      --latest-only
+          
+
+      --json
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph facts register`
+
+```text
+The parity register of a pair: element, theirs (position | content), ours, status (match, close, gap, deliberate, ours_extra, later), reason, evidence, seen-at; `--out DIR` writes `<a>-vs-<b>.csv` and `.md`, marked GENERATED
+
+Usage: scoregraph facts register [OPTIONS] <A> <B>
+
+Arguments:
+  <A>
+          
+
+  <B>
+          
+
+Options:
+      --facet <FACET>
+          
+
+      --out <OUT>
+          
+
+      --latest-only
+          
+
+      --json
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph facts deliberate`
+
+```text
+Mark a difference from a reference as kept on purpose (`--reason -` withdraws it); compare and gaps then show it as deliberate. `--from FILE` records every declaration of a `parity-deliberate/1` file instead
+
+Usage: scoregraph facts deliberate [OPTIONS] --by <BY>
+
+Options:
+      --facet <FACET>
+          
+
+      --key <KEY>
+          
+
+      --item <ITEM>
+          the reference it differs from (default every reference)
+
+      --reason <REASON>
+          
+
+      --status <STATUS>
+          deliberate (default), later or ours_extra
+
+      --from <FROM>
+          a `parity-deliberate/1` file: `{schema, entries: [{facet, key, status, reason, their_position, their_content, ours_position, ours_content, evidence}]}`
+
+      --by <BY>
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph facts page-type`
+
+```text
+Map a URL pattern (`*` = any run) to a page type, for one subject or all: `checks import-rea` then keys that page's facts `<type>.<fact>` so ours and a reference align by type (`--type -` withdraws)
+
+Usage: scoregraph facts page-type [OPTIONS] --pattern <PATTERN> --type <TY> --by <BY>
+
+Options:
+      --pattern <PATTERN>
+          
+
+      --type <TY>
+          home | category | event | market-binary | market-multi | market-ladder | market-timed | sports-game | search | leaderboard | profile
+
+      --item <ITEM>
+          
+
+      --by <BY>
+          
+
+  -h, --help
+          Print help
+```
+
+## `scoregraph facts page-types`
+
+```text
+The page-type rules in force
+
+Usage: scoregraph facts page-types
+
+Options:
+  -h, --help
+          Print help
+```
+
+## `scoregraph compare`
+
+```text
+Two subjects side by side, facet by facet, cell by cell (key, viewport, state, variant), each side's facts combined across sources: same, differs, only one side, unknown, deliberate, or the status authored on a fact (`compare ours ref --facet nav`)
+
+Usage: scoregraph compare [OPTIONS] <A> <B>
+
+Arguments:
+  <A>
+          
+
+  <B>
+          
+
+Options:
+      --facet <FACET>
+          nav | tokens | layout | cards | flows | shapes | anatomy | rules (default all)
+
+      --key <KEY>
+          only keys matching this glob (`*` any run): `market-binary.ticket*`
+
+      --viewport <VIEWPORT>
+          only this viewport (facts without a viewport hold in every one)
+
+      --state <STATE>
+          only this state (guest, signed_in, empty, ...; facts without a state hold in every one)
+
+      --variant <VARIANT>
+          only this combination (buy+limit, ...)
+
+      --status <STATUS>
+          only rows of this status (same, differs, only_a, only_b, unknown, deliberate, match, close, gap, later, ours_extra)
+
+      --latest-only
+          read each subject's latest set alone, as before sources were combined
+
+      --json
+          
 
   -h, --help
           Print help

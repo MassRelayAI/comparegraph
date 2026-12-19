@@ -189,9 +189,9 @@ fn tools_base() -> Vec<Value> {
         tool("comparegraph_ui_graph_diff", "UI evidence: two interaction graphs compared: depth to each comparable screen, orphans, dead actions. ref may be `target` (built from target-nav.json).", ui_schema(json!({
             "ours":{"type":"string"}, "ref":{"type":"string"}, "viewport":{"type":"string"}, "seat":{"type":"string"}, "ref_seat":{"type":"string"}, "tree":{"type":"string","description":"target tree: app | router | console"} }), &["ours", "ref"])),
         tool("comparegraph_ui_structure", "UI evidence: a product's design copies (ui-design/1) read as structure (ui-structure/1): navigation placement (top, bottom, left-rail, left-sidebar, none), columns before and in the content, master/detail, how details open, regions with edge, share, own scroll, design tokens, component inventory, and the transitions from the widest desktop to the narrowest phone capture of each screen.", ui_schema(json!({
-            "product":{"type":"string"}, "screen":{"type":"string"}, "viewport":{"type":"string"} }), &["product"])),
+            "product":{"type":"string"}, "screen":{"type":"string"}, "viewport":{"type":"string"}, "archetype":{"type":"string"} }), &["product"])),
         tool("comparegraph_ui_structure_diff", "UI evidence: two products' screens compared by structure in plain words: navigation placement, column counts, master/detail, how details open, region widths, and what each region became on the phone. Only screens both sides captured.", ui_schema(json!({
-            "ours":{"type":"string"}, "ref":{"type":"string"}, "screen":{"type":"string"} }), &["ours", "ref"])),
+            "ours":{"type":"string"}, "ref":{"type":"string"}, "screen":{"type":"string"}, "pair":{"type":"string","description":"OURS=THEIRS screen names, comma separated, for screens that are named differently"} }), &["ours", "ref"])),
         tool("comparegraph_ui_flow_map", "UI evidence: the recorded walk of a product as a map of screen, action label, next screen, with each screen's design copies attached and a mermaid source; out writes one HTML page.", ui_schema(json!({
             "product":{"type":"string"}, "viewport":{"type":"string"}, "seat":{"type":"string"}, "out":{"type":"string","description":"write a one-page HTML overview here"} }), &["product"])),
         tool("comparegraph_ui_journey", "UI evidence: a journey per product: completed, partial at step N, or n/a with the reason, and screens, clicks, decisions, waits, dead ends, time to first useful thing.", ui_schema(json!({
@@ -207,8 +207,111 @@ fn tools_base() -> Vec<Value> {
         tool("comparegraph_reviews_check", "Scored reviews: every run against its files and the clone: store pins, rubric hashes, each reference at the run's commit (path, line span, test name, commit, ui capture), fix commits that are ancestors of the run's commit. Problems answer check_failed; aged_cells lists the cells whose cited span differs at --against (default HEAD): the re-score worklist, never a problem. A missing clone or commit is reported as unavailable, not as a failure.", reviews_schema(json!({ "against":{"type":"string","description":"ref the cited spans are compared against, default HEAD"}, "ui_root":{"type":"string"} }), &[])),
         tool("comparegraph_reviews_findings", "Scored reviews: findings a juror raised (id, item, dimension, severity, status open|fixed|partly|not, title, references, fix commit) with their status in each run of the same rubric and repo, in date and round order.", reviews_schema(json!({ "rubric":{"type":"string"}, "run":{"type":"string"}, "open":{"type":"boolean","description":"only findings not fixed"}, "limit":{"type":"integer","minimum":1,"maximum":2000} }), &[])),
         tool("comparegraph_reviews_trend", "Scored reviews: the scored cells over time, one series per rubric, repo, item and dimension, points in date and round order with the change from first to last.", reviews_schema(json!({ "rubric":{"type":"string"}, "item":{"type":"string"}, "dimension":{"type":"string"}, "limit":{"type":"integer","minimum":1,"maximum":2000} }), &[])),
-        tool("comparegraph_doctor", "Report the store and every provider. Returns a compact envelope.", schema(json!({}), &[])),
+        tool("comparegraph_doctor", "Report the store, every provider and the evidence providers (the built-in check driver, and REA when installed: its version and the one tested). Returns a compact envelope.", schema(json!({}), &[])),
+        // check runs and evidence (CG2): scoregraph's read verbs, run in process; the same envelope as `comparegraph <verb> --json`
+        tool("comparegraph_status", "Check runs and reviews: per category (a rubric's `category:`) and item, the latest weighted mean against the target, cells below target, measured-only and missing cells, and the top gaps. Reads only.", reviews_schema(json!({
+            "item":{"type":"string"}, "category":{"type":"string"}, "top":{"type":"integer","minimum":1,"maximum":200,"description":"gaps listed, default 5"} }), &[])),
+        tool("comparegraph_overview", "Check runs and reviews: every subject (item) with its description and one row per category and dimension: the latest score or measured value per subject, side by side. Reads only.", reviews_schema(json!({}), &[])),
+        tool("comparegraph_diff", "Check runs and reviews: what changed between two rounds of a rubric: per cell the score, value, note, time and evidence id in each round and the change. Reads only.", reviews_schema(json!({
+            "a":{"type":"integer","minimum":1}, "b":{"type":"integer","minimum":1}, "rubric":{"type":"string"}, "item":{"type":"string"}, "all":{"type":"boolean","description":"list unchanged cells too"} }), &["a", "b"])),
+        tool("comparegraph_gaps", "Check runs and reviews: the cells below target ranked by weighted gap; with facets, also the fact differences of ours against the references (a difference annotated deliberate is kept apart, with its reason). Reads only.", reviews_schema(json!({
+            "top":{"type":"integer","minimum":1,"maximum":500,"description":"default 10"}, "item":{"type":"string"}, "category":{"type":"string"},
+            "facets":{"type":"boolean","description":"also rank fact differences (ours vs refs)"}, "ours":{"type":"string","description":"default ours"}, "refs":{"type":"string","description":"comma list, default every subject with facts other than ours"} }), &[])),
+        tool("comparegraph_history", "Check runs and reviews: an item's points across every rubric it was scored in, following its former names (reviews/items.csv `formerly`), so a move between rubrics keeps its trend. Reads only.", reviews_schema(json!({
+            "item":{"type":"string"}, "dimension":{"type":"string"} }), &["item"])),
+        tool("comparegraph_evidence_show", "Check runs: per cell the one-line description, value, score and verdict, and per context (page, viewport, theme) the time, selector, citation and the stored crop, HTML snippet and page shot (held or pruned). Reads only.", reviews_schema(json!({
+            "run":{"type":"string","description":"a run id, or a rubric (its latest check run)"}, "item":{"type":"string"}, "dimension":{"type":"string"} }), &["run"])),
+        tool("comparegraph_compare", "Subject facts (nav, tokens, layout, cards, flows, shapes, anatomy, rules) of two items side by side, cell by cell (key, viewport, state, variant), each side combined across sources: same, differs, only one side, unknown (not observed: never read as absent), deliberate, or the status authored on a fact (match, close, gap, later, ours_extra), with both positions, seen-at and evidence; with anatomy, per page type and viewport the section order of both. Reads only.", reviews_schema(json!({
+            "a":{"type":"string","description":"e.g. ours"}, "b":{"type":"string","description":"the reference"}, "facet":{"type":"string","description":"nav|tokens|layout|cards|flows|shapes|anatomy|rules; default all"},
+            "key":{"type":"string","description":"key glob, `*` any run"}, "viewport":{"type":"string"}, "state":{"type":"string"}, "variant":{"type":"string"},
+            "status":{"type":"string","description":"only rows of this status"}, "latest_only":{"type":"boolean","description":"each subject's latest set alone, no source merge"} }), &["a", "b"])),
+        tool("comparegraph_facts_list", "Subject facts: per item and facet the latest set of every source combined, the sources listed and the cells two sources disagree on counted. Reads only.", reviews_schema(json!({
+            "item":{"type":"string"}, "facet":{"type":"string"}, "latest_only":{"type":"boolean"} }), &[])),
+        tool("comparegraph_facts_query", "Subject facts: one item's facts combined across sources in reading order (facet, viewport, region, column, order, key), each with value, position (region, column, order, fold), state, variant, authored status, seen-at, source and evidence. A viewport/state/variant filter keeps facts that have it or hold in every one. Answers where an element sits, in which state, and what a page, menu or ticket combination shows. Reads only.", reviews_schema(json!({
+            "item":{"type":"string"}, "facet":{"type":"string"}, "key":{"type":"string","description":"key glob, `*` any run"}, "viewport":{"type":"string"}, "state":{"type":"string"},
+            "variant":{"type":"string"}, "region":{"type":"string","description":"header|nav|main|side|footer|toolbar|sheet|modal|overlay"},
+            "contains":{"type":"string","description":"value holds this text (list element or substring)"}, "latest_only":{"type":"boolean"} }), &["item"])),
+        tool("comparegraph_facts_changes", "Subject facts: what changed for an item since a date (YYYY-MM-DD or ISO time), a round (r3) or another item's latest set (item:ours = since our last capture): per cell added, gone or changed, before and after with seen-at. Reads only.", reviews_schema(json!({
+            "item":{"type":"string"}, "since":{"type":"string"}, "facet":{"type":"string"}, "latest_only":{"type":"boolean"} }), &["item", "since"])),
+        tool("comparegraph_facts_register", "Subject facts: the parity register of a pair, one row per cell and per declaration no fact names: element, theirs (position | content), ours, status (match, close, gap, deliberate, ours_extra, later), reason, evidence, seen-at, and counts per status. Reads only (the CLI's --out writes CSV and markdown).", reviews_schema(json!({
+            "a":{"type":"string","description":"e.g. ours"}, "b":{"type":"string","description":"the reference"}, "facet":{"type":"string"}, "latest_only":{"type":"boolean"} }), &["a", "b"])),
+        tool("comparegraph_snapshot_list", "Replayable web snapshots: each stored page capture (HAR with bodies) by item, page and viewport, its time, request count, completeness and whether the HAR is still held. Reads only.", reviews_schema(json!({
+            "item":{"type":"string"} }), &[])),
+        tool("comparegraph_snapshot_diff", "Replayable web snapshots: did the page change? Two snapshots compared by request line and body hash: changed, same, or unknown when a side is incomplete (never `same` over a missing body). `a` alone diffs the latest two of its page; `a` = ITEM with `b` = PAGE@VIEWPORT works too. Reads only.", reviews_schema(json!({
+            "a":{"type":"string"}, "b":{"type":"string"} }), &["a"])),
     ]
+}
+
+/// The CG2 read tools: scoregraph verbs run in process (`comparegraph <verb> ... --json`), the argument list built from the tool's
+/// arguments. Unknown arguments are refused as on every tool.
+fn score_argv(name: &str, a: &Value) -> Option<Result<Vec<String>, String>> {
+    let (verb, known): (&[&str], &[&str]) = match name {
+        "comparegraph_status" => (&["status"], &["item", "category", "top"]),
+        "comparegraph_overview" => (&["overview"], &[]),
+        "comparegraph_diff" => (&["diff"], &["a", "b", "rubric", "item", "all"]),
+        "comparegraph_gaps" => (&["gaps"], &["top", "item", "category", "facets", "ours", "refs"]),
+        "comparegraph_history" => (&["history"], &["item", "dimension"]),
+        "comparegraph_evidence_show" => (&["evidence", "show"], &["run", "item", "dimension"]),
+        "comparegraph_compare" => (&["compare"], &["a", "b", "facet", "key", "viewport", "state", "variant", "status", "latest_only"]),
+        "comparegraph_facts_list" => (&["facts", "list"], &["item", "facet", "latest_only"]),
+        "comparegraph_facts_query" => (&["facts", "query"], &["item", "facet", "key", "viewport", "state", "variant", "region", "contains", "latest_only"]),
+        "comparegraph_facts_changes" => (&["facts", "changes"], &["item", "since", "facet", "latest_only"]),
+        "comparegraph_facts_register" => (&["facts", "register"], &["a", "b", "facet", "latest_only"]),
+        "comparegraph_snapshot_list" => (&["snapshot", "list"], &["item"]),
+        "comparegraph_snapshot_diff" => (&["snapshot", "diff"], &["a", "b"]),
+        _ => return None,
+    };
+    Some((|| {
+        let obj = a.as_object().ok_or("arguments must be an object")?;
+        if let Some(k) = obj.keys().find(|k| !known.contains(&k.as_str()) && k.as_str() != "reviews_root") {
+            return Err(format!("unknown argument {k}"));
+        }
+        let val = |k: &str| -> Result<Option<String>, String> {
+            match obj.get(k) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(s)) => Ok(Some(s.clone())),
+                Some(Value::Number(n)) => Ok(Some(n.to_string())),
+                Some(Value::Bool(b)) => Ok(Some(b.to_string())),
+                Some(_) => Err(format!("{k} must be a string, number or boolean")),
+            }
+        };
+        let mut v: Vec<String> = verb.iter().map(|s| s.to_string()).collect();
+        // positionals first, in the verb's order
+        let positional: &[&str] = match name {
+            "comparegraph_history" => &["item"],
+            "comparegraph_evidence_show" => &["run"],
+            "comparegraph_compare" | "comparegraph_snapshot_diff" | "comparegraph_facts_register" => &["a", "b"],
+            _ => &[],
+        };
+        for k in positional {
+            if let Some(x) = val(k)? {
+                v.push(x);
+            }
+        }
+        if name == "comparegraph_diff" {
+            let (x, y) = (val("a")?.ok_or("a is required")?, val("b")?.ok_or("b is required")?);
+            v.extend(["--round".into(), x, y]);
+        }
+        for k in known.iter().filter(|k| !positional.contains(k) && !(name == "comparegraph_diff" && matches!(**k, "a" | "b"))) {
+            match obj.get(*k) {
+                // an argument `latest_only` is the flag `--latest-only`
+                Some(Value::Bool(true)) => v.push(format!("--{}", k.replace('_', "-"))),
+                Some(Value::Bool(false)) | None | Some(Value::Null) => {}
+                _ => {
+                    if let Some(x) = val(k)? {
+                        v.extend([format!("--{}", k.replace('_', "-")), x]);
+                    }
+                }
+            }
+        }
+        if let Some(r) = val("reviews_root")? {
+            v.extend(["--reviews-root".into(), r]);
+        }
+        if name != "comparegraph_facts_list" {
+            v.push("--json".into()); // `facts list` answers JSON only
+        }
+        Ok(v)
+    })())
 }
 
 fn str_arg(a: &Value, k: &str) -> Result<Option<String>, String> {
@@ -310,8 +413,8 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
             "comparegraph_ui_coverage" => &["run", "ui_root", "max_nodes"],
             "comparegraph_ui_verify" => &["run_a", "run_b", "root_a", "root_b", "integrity", "ui_root", "max_nodes"],
             "comparegraph_ui_limits" => &["ui_root", "max_nodes"],
-            "comparegraph_ui_structure" => &["product", "screen", "viewport", "ui_root", "max_nodes"],
-            "comparegraph_ui_structure_diff" => &["ours", "ref", "screen", "ui_root", "max_nodes"],
+            "comparegraph_ui_structure" => &["product", "screen", "viewport", "archetype", "ui_root", "max_nodes"],
+            "comparegraph_ui_structure_diff" => &["ours", "ref", "screen", "pair", "ui_root", "max_nodes"],
             "comparegraph_ui_flow_map" => &["product", "viewport", "seat", "out", "ui_root", "max_nodes"],
             _ => return Err(format!("unknown tool {name}")),
         },
@@ -520,8 +623,8 @@ fn command(name: &str, a: &Value) -> Result<Cmd, String> {
                 "comparegraph_ui_journey" => UiCmd::Journey { journey: req(a, "journey")?, products: s("products")? },
                 "comparegraph_ui_coverage" => UiCmd::Coverage { run: req(a, "run")? },
                 "comparegraph_ui_limits" => UiCmd::Limits,
-                "comparegraph_ui_structure" => UiCmd::Structure { product: req(a, "product")?, screen: s("screen")?, viewport: s("viewport")? },
-                "comparegraph_ui_structure_diff" => UiCmd::StructureDiff { ours: req(a, "ours")?, refp: req(a, "ref")?, screen: s("screen")? },
+                "comparegraph_ui_structure" => UiCmd::Structure { product: req(a, "product")?, screen: s("screen")?, viewport: s("viewport")?, archetype: s("archetype")? },
+                "comparegraph_ui_structure_diff" => UiCmd::StructureDiff { ours: req(a, "ours")?, refp: req(a, "ref")?, screen: s("screen")?, pair: s("pair")?.map(|p| p.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default() },
                 "comparegraph_ui_flow_map" => UiCmd::FlowMap { product: req(a, "product")?, viewport: s("viewport")?, seat: s("seat")?, out: s("out")?.map(std::path::PathBuf::from) },
                 _ => UiCmd::Verify { run_a: s("run_a")?, run_b: s("run_b")?, root_a: s("root_a")?.map(PathBuf::from), root_b: s("root_b")?.map(PathBuf::from), integrity: flag("integrity")? },
             };
@@ -657,6 +760,28 @@ fn call(root: &Path, params: &Value) -> Value {
         Ok(r) if r.is_none() || REF_TOOLS.contains(&name) => r,
         _ => None,
     };
+    if let Some(argv) = score_argv(name, args) {
+        let (text, is_error) = match argv {
+            Err(m) => (Envelope::err(&crate::application::output_schema::verb_of_tool(name), &AppError::InvalidArguments(m)).to_json(), true),
+            Ok(v) => {
+                let mut full: Vec<std::ffi::OsString> = vec!["scoregraph".into(), "--root".into(), root.as_os_str().to_os_string()];
+                full.extend(v.into_iter().map(Into::into));
+                let o = scoregraph::run_args(full);
+                match serde_json::from_str::<Value>(o.stdout.trim()) {
+                    Ok(mut e) => {
+                        // the MCP error contract carries a recovery for every code (the CLI envelope of scoregraph has none)
+                        if e["ok"] == false && e["error"].is_object() && e["error"]["recovery"].is_null() {
+                            e["error"]["recovery"] = crate::application::catalog::recovery(e["error"]["code"].as_str().unwrap_or(""));
+                        }
+                        (e.to_string(), e["ok"] != true)
+                    }
+                    Err(_) => (Envelope::err(&crate::application::output_schema::verb_of_tool(name), &AppError::InvalidArguments(o.stderr.trim().to_string())).to_json(), true),
+                }
+            }
+        };
+        let structured = serde_json::from_str::<Value>(&text).ok();
+        return json!({ "content": [{"type":"text","text":text}], "structuredContent": structured, "isError": is_error });
+    }
     let (text, is_error, structured) = match command(name, args) {
         Err(m) => {
             let verb = name.strip_prefix("comparegraph_").unwrap_or("mcp");

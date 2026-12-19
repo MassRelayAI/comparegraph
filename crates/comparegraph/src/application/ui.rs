@@ -1039,9 +1039,20 @@ pub fn system(root: &Path, max_nodes: usize, product: &str) -> Result<Value> {
         Some(Ok(s)) => ("system.json", s.clone(), 0),
         Some(Err(e)) => return Err(bad(format!("{product}/system.json: {e}"))),
         None => {
-            let all: Vec<&Style> = set.evidence_of(product).filter(|l| is_default_viewport(&l.ev.viewport)).map(|l| &l.ev.style).collect();
-            let s = union_styles(&all).ok_or_else(|| AppError::NotFound(format!("`{product}` has no system.json and no {DEFAULT_VIEWPORT} evidence to derive one from")))?;
-            lims.push(Limitation::new("system_derived", format!("no {product}/system.json: derived as the union of {} {DEFAULT_VIEWPORT} captures", all.len())));
+            let mut all: Vec<&Style> = set.evidence_of(product).filter(|l| is_default_viewport(&l.ev.viewport)).map(|l| &l.ev.style).collect();
+            let mut used = DEFAULT_VIEWPORT.to_string();
+            if all.is_empty() {
+                // no 1440x900 capture: the widest desktop capture there is (1024 css px or more) stands in, and the answer says which
+                let widest = set.evidence_of(product).filter(|l| is_desktop_viewport(&l.ev.viewport)).filter_map(|l| viewport_width(&l.ev.viewport)).max();
+                if let Some(w) = widest {
+                    all = set.evidence_of(product).filter(|l| is_desktop_viewport(&l.ev.viewport) && viewport_width(&l.ev.viewport) == Some(w)).map(|l| &l.ev.style).collect();
+                    let vps: BTreeSet<String> = set.evidence_of(product).filter(|l| is_desktop_viewport(&l.ev.viewport) && viewport_width(&l.ev.viewport) == Some(w)).map(|l| l.ev.viewport.clone()).collect();
+                    used = vps.into_iter().collect::<Vec<_>>().join(", ");
+                    lims.push(Limitation::new("viewport_not_default", format!("no {DEFAULT_VIEWPORT} capture of `{product}`: the system is derived from the widest desktop captures, {used} ({w} css px); sizes, spacing and breakpoints may differ from the default width")));
+                }
+            }
+            let s = union_styles(&all).ok_or_else(|| AppError::NotFound(format!("`{product}` has no system.json and no desktop capture (1024 css px or wider) to derive one from")))?;
+            lims.push(Limitation::new("system_derived", format!("no {product}/system.json: derived as the union of {} {used} captures", all.len())));
             ("derived", s, all.len())
         }
     };

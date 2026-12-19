@@ -16,7 +16,7 @@ pub const DEFAULT_THEME: &str = "light";
 pub const STATES: &[&str] = &["empty", "populated", "error", "loading-skeleton", "long"];
 pub const REGION_KINDS: &[&str] = &["rail", "sidebar", "list", "main", "panel", "topbar", "bottombar", "composer"];
 pub const ARCHETYPES: &[&str] = &[
-    "conversation", "list", "detail", "inbox", "dashboard", "settings", "create-flow", "onboarding", "live-session", "public-page",
+    "conversation", "list", "detail", "inbox", "dashboard", "settings", "create-flow", "onboarding", "live-session", "public-page", "market-screen",
 ];
 /// Directory names under a product that are not screens.
 pub const RESERVED_DIRS: &[&str] = &["flows", "nav"];
@@ -40,6 +40,26 @@ pub fn known_device_class(id: &str) -> Option<&'static str> {
         "ipad-portrait" | "ipad-landscape" => Some("tablet"),
         "iphone" | "android" => Some("phone"),
         _ => None,
+    }
+}
+/// The css width of a viewport key: `<w>x<h>`, a device id of `tools/ui/devices.json` v1, or an id ending in its width (`desktop-1440`).
+pub fn viewport_width(v: &str) -> Option<u32> {
+    if size_ok(v) {
+        return v.split_once('x').and_then(|(w, _)| w.parse().ok());
+    }
+    match v {
+        "ipad-portrait" => Some(768),
+        "ipad-landscape" => Some(1024),
+        "iphone" => Some(390),
+        "android" => Some(412),
+        _ => v.rsplit('-').next().and_then(|n| n.parse().ok()),
+    }
+}
+/// A desktop capture: a device the profiles call desktop, or any other viewport 1024 css px wide or more.
+pub fn is_desktop_viewport(v: &str) -> bool {
+    match known_device_class(v) {
+        Some(c) => c == "desktop",
+        None => viewport_width(v).is_some_and(|w| w >= 1024),
     }
 }
 /// Two captures are the same picture when their difference hashes are at most this far apart.

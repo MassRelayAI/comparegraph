@@ -2,7 +2,7 @@
 //! `reviews.rs`: the engine records and checks, never produces a score, and never writes a claim.
 use super::reviews::{
     bad, folder, header, juror_limit, limit_of, list_runs, load_by_id, load_rubric, num, num_mean,
-    refs_json, resolve_any, rubric_for, truncated, Extra, Loaded, Tree,
+    refs_json, resolve_any, rubric_for, truncated, Extra, Loaded, Tree, CAPTURE_SHA_PREFIX,
 };
 use comparegraph_core::error::{AppError, Result};
 use comparegraph_core::domain::actionlog::sha256_hex;
@@ -127,6 +127,8 @@ pub fn check(
                     "the run file does not have the sha256 pinned in the store".into(),
                 );
             }
+            // a run scored from capture files without a store was never pinned: not a problem
+            Some(Ok(None)) if r.sha.starts_with(CAPTURE_SHA_PREFIX) => {}
             Some(Ok(None)) => prob(
                 "unpinned",
                 "no `review:` pin in the store for this run file".into(),
@@ -148,6 +150,31 @@ pub fn check(
             ),
         }
         let _ = rubric_for(&dir, r, &mut cache, &mut lims);
+        if r.sha.starts_with(CAPTURE_SHA_PREFIX) {
+            // scored from capture files: every cited capture is read again from --ui-root and must hash as it did
+            // `file:` and `evidence:` references need no folder; `capture:` ones are read from --ui-root
+            let cites_captures = all_refs(r).iter().any(|(_, _, x)| x.text.starts_with("capture:"));
+            if ui_root.is_none() && cites_captures {
+                unavailable.push(json!({ "run": r.id, "reason": "captures_dir_not_given", "hint": "pass --ui-root DIR, the folder the captures were scored from" }));
+                continue;
+            }
+            let mut tree = Tree::empty();
+            let x = Extra { ui_root: ui_root.map(Path::to_path_buf), captures: ui_root.map(Path::to_path_buf), attach_dir: None, evidence_dir: Some(dir.join("evidence")), store: None, repo: None };
+            for (item, dim, old) in all_refs(r) {
+                let Some(spec) = parse_text(&old.text) else { continue };
+                let now = resolve_any(&spec, &mut tree, &r.evidence_base, &r.aliases, &x);
+                if !old.is_resolved() {
+                    unresolved += 1;
+                } else if !now.is_resolved() {
+                    unresolved += 1;
+                    prob("ref_no_longer_resolves", format!("{item}/{dim}: {} ({})", old.text, now.reason.unwrap_or_default()));
+                } else if now.span_sha256 != old.span_sha256 || now.blob != old.blob {
+                    changed += 1;
+                    prob("ref_content_changed", format!("{item}/{dim}: {} hashes differently than when recorded", old.text));
+                }
+            }
+            continue;
+        }
         let repo = store
             .as_ref()
             .and_then(|s| s.repo_by_name(&r.repo).ok().flatten());
@@ -168,7 +195,9 @@ pub fn check(
         let attach = dir.join("runs").join(format!("{}.attach", r.id));
         let x = Extra {
             ui_root: ui_root.map(Path::to_path_buf),
+            captures: None,
             attach_dir: Some(attach),
+            evidence_dir: Some(dir.join("evidence")),
             store: store.as_ref(),
             repo: repo.id,
         };
@@ -471,22 +500,26 @@ pub fn export(
             _ => {
                 let mut sc = String::new();
                 if format == "csv" {
+                    // a `value` column only when a cell holds a measured value, so older exports stay byte for byte
+                    let valued = r.cells.iter().any(|c| c.value.is_some());
                     sc.push_str(&format!(
-                        "{noun},dimension,score,evidence,refs,sha,feature\n"
+                        "{noun},dimension,score,evidence,refs,sha,feature{}\n",
+                        if valued { ",value" } else { "" }
                     ));
                     for c in &r.cells {
-                        sc.push_str(
-                            &[
-                                csv_cell(&c.item),
-                                csv_cell(&c.dimension),
-                                score_text(c),
-                                csv_cell(&c.note),
-                                csv_cell(&refs_text(&c.refs)),
-                                r.sha.clone(),
-                                csv_cell(&c.feature),
-                            ]
-                            .join(","),
-                        );
+                        let mut row = vec![
+                            csv_cell(&c.item),
+                            csv_cell(&c.dimension),
+                            score_text(c),
+                            csv_cell(&c.note),
+                            csv_cell(&refs_text(&c.refs)),
+                            r.sha.clone(),
+                            csv_cell(&c.feature),
+                        ];
+                        if valued {
+                            row.push(csv_cell(&c.value.as_ref().map(|v| v.to_string()).unwrap_or_default()));
+                        }
+                        sc.push_str(&row.join(","));
                         sc.push('\n');
                     }
                 } else {

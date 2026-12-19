@@ -7,7 +7,7 @@
 //! fixture through `comparegraph reviews ...` and through this, and requires the same `data`. `main.rs` only prints.
 use clap::{CommandFactory, Parser, Subcommand};
 use comparegraph_core::error::{AppError, Result};
-use comparegraph_score::{decision, feedback, improve, privacy, reviews, reviews_more};
+use comparegraph_score::{checks, decision, evidence, facts, feedback, improve, parity, privacy, query, rea, reviews, reviews_more, snapshot};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -35,6 +35,17 @@ enum Cmd {
     /// The registered clones
     Repos,
     /// Add a rubric: `rubric add FILE --by WHO`. A rubric is never changed in place; a changed one is a new name
+    ///
+    /// The rubric file starts with a front matter between two `---` lines, one `key: value` per line, and then a pipe table:
+    ///   rubric: NAME          lowercase [a-z0-9_-]; a changed rubric is a new name
+    ///   kind: ui|engine|flow  what is scored
+    ///   item: NOUN            what one row of a scores file is (screen, engine, flow ...); the CSV column may carry this name
+    ///   scale_min: N          the lowest score a juror may give (e.g. 1)
+    ///   scale_max: N          the highest (e.g. 10); a score outside min..max is refused at import
+    ///   target: N             the default target, inside the scale; a dimension's own `target` overrides it
+    ///   aggregate: mean       optional
+    ///   description: TEXT     optional
+    /// Any other key is refused. The table is `| id | definition | target_means | target | applies_to |` (`*` applies to every item).
     Rubric {
         #[command(subcommand)]
         what: RubricCmd,
@@ -42,13 +53,16 @@ enum Cmd {
     /// The rubrics on file, with their dimensions and targets
     Rubrics,
     /// Record a scored round from a CSV (or a markdown table) as one run per juror, each cited path and line checked at the run's commit. A re-score is the next `--round`; a correction names `--supersedes`
+    ///
+    /// Columns: an item column (`item`, or the rubric's item noun), `dimension`, `score` (a number on the rubric's scale_min..scale_max, `na` or blank), then optionally `evidence` (a `capture:FILE#selector`, `ui:`, `blob:` or path:line token in it is a citation and the cell counts as cited), `note` (the cell's prose; when absent the evidence text is the note), `refs` (`;`-separated), `sha`, `juror`, `feature`. Without a `juror` column and --juror, --by is the juror.
     Score {
         file: PathBuf,
         #[arg(long)]
         rubric: String,
-        /// the registered repo the evidence is read from
+        /// the registered repo the evidence is read from (with --captures: a label for the run, default `captures`). Without --repo and
+        /// --captures the run is of files only: `file:ABS/PATH[:line]`, `url:` and `evidence:` references, no clone and no commit
         #[arg(long)]
-        repo: String,
+        repo: Option<String>,
         /// who records it (written to the action log)
         #[arg(long)]
         by: String,
@@ -84,12 +98,133 @@ enum Cmd {
         /// the folder holding ui/ that `ui:` and `blob:` references are read from
         #[arg(long = "ui-root")]
         ui_root: Option<PathBuf>,
+        /// score from capture files alone: the folder holding `ui/<product>/design/*.json`; no registered repo, clone, commit or .comparegraph store is needed, and the evidence is `capture:FILE#selector` (the file under this folder; the selector `@N`, `tag#id`, `tag@role` or `tag`)
+        #[arg(long, conflicts_with_all = ["sha", "evidence_base"])]
+        captures: Option<PathBuf>,
         /// check everything, resolve every reference, write nothing
         #[arg(long = "dry-run")]
         dry_run: bool,
         /// replace emails, phone numbers and long digit runs in notes and finding titles with hashed placeholders (default: refuse the run)
         #[arg(long)]
         redact: bool,
+        /// the same rubric, repo, date, round and juror already recorded with other scores: record this as the next version
+        /// (`...-v2`) superseding it, instead of refusing. A recorded run is never rewritten
+        #[arg(long)]
+        rerun: bool,
+        /// the run scores the dimensions its rows name and no others (a category rubric holding several studies' dimensions)
+        #[arg(long = "only-listed")]
+        only_listed: bool,
+        /// a run of files with no registered repo, under this label (default `files`): its evidence is `file:`, `url:`, `evidence:`
+        #[arg(long, conflicts_with_all = ["repo", "captures", "sha"])]
+        label: Option<String>,
+    },
+    /// Check runs: measure the subjects a spec names with a browser driver, store the evidence, score by the spec's thresholds, record a round: `checks run SPEC --round next --by WHO`
+    Checks {
+        #[command(subcommand)]
+        what: ChecksCmd,
+    },
+    /// The evidence of a check run: `evidence show RUN|RUBRIC [--item I] [--dimension D]` (descriptions, values, timestamps, crop and HTML files), `evidence prune --keep-rounds N [--apply]`
+    Evidence {
+        #[command(subcommand)]
+        what: EvidenceCmd,
+    },
+    /// Replayable web snapshots: a captured page kept whole (HAR) to measure again offline, and diffed against a fresh capture
+    Snapshot {
+        #[command(subcommand)]
+        what: SnapshotCmd,
+    },
+    /// The latest round of every category against its target, weighted, per subject, and the biggest gaps (text; --json for the envelope)
+    Status {
+        #[arg(long)]
+        item: Option<String>,
+        #[arg(long)]
+        category: Option<String>,
+        /// gaps listed (default 5)
+        #[arg(long, default_value_t = 5)]
+        top: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Categories by subject across every rubric: the weighted mean of each latest round against its target
+    Overview {
+        #[arg(long)]
+        json: bool,
+    },
+    /// What changed between two rounds, cell by cell: scores, values, what was measured and when (`diff --round 1 2`)
+    Diff {
+        #[arg(long)]
+        rubric: Option<String>,
+        /// the two rounds, `--round A B`
+        #[arg(long, num_args = 2, required = true)]
+        round: Vec<u32>,
+        #[arg(long)]
+        item: Option<String>,
+        /// list unchanged cells too
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// The scored cells below target in the latest rounds, largest weighted gap first; with --facets also where ours differs from the references' facts (deliberate differences left out)
+    Gaps {
+        #[arg(long, default_value_t = 10)]
+        top: usize,
+        #[arg(long)]
+        item: Option<String>,
+        #[arg(long)]
+        category: Option<String>,
+        /// add the fact differences of --ours against --refs
+        #[arg(long)]
+        facets: bool,
+        #[arg(long, default_value = "ours")]
+        ours: String,
+        /// the reference subjects (repeatable; default every subject with facts other than --ours)
+        #[arg(long = "refs", value_delimiter = ',')]
+        refs: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// An item's points across every rubric it was scored in, following its `formerly` names in reviews/items.csv
+    History {
+        item: String,
+        #[arg(long)]
+        dimension: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Subject facts per facet (nav, tokens, layout, cards, flows, shapes), each with its evidence, confidence and authority: `facts import FILE`, `facts list`, `facts deliberate`
+    Facts {
+        #[command(subcommand)]
+        what: FactsCmd,
+    },
+    /// Two subjects side by side, facet by facet, cell by cell (key, viewport, state, variant), each side's facts combined across
+    /// sources: same, differs, only one side, unknown, deliberate, or the status authored on a fact (`compare ours ref --facet nav`)
+    Compare {
+        a: String,
+        b: String,
+        /// nav | tokens | layout | cards | flows | shapes | anatomy | rules (default all)
+        #[arg(long)]
+        facet: Option<String>,
+        /// only keys matching this glob (`*` any run): `market-binary.ticket*`
+        #[arg(long)]
+        key: Option<String>,
+        /// only this viewport (facts without a viewport hold in every one)
+        #[arg(long)]
+        viewport: Option<String>,
+        /// only this state (guest, signed_in, empty, ...; facts without a state hold in every one)
+        #[arg(long)]
+        state: Option<String>,
+        /// only this combination (buy+limit, ...)
+        #[arg(long)]
+        variant: Option<String>,
+        /// only rows of this status (same, differs, only_a, only_b, unknown, deliberate, match, close, gap, later, ours_extra)
+        #[arg(long)]
+        status: Option<String>,
+        /// read each subject's latest set alone, as before sources were combined
+        #[arg(long = "latest-only")]
+        latest_only: bool,
+        #[arg(long)]
+        json: bool,
     },
     /// Recorded runs
     Runs {
@@ -301,6 +436,260 @@ enum RulesCmd {
 }
 
 #[derive(Subcommand)]
+enum ChecksCmd {
+    /// Spawn the spec's driver (`"driver": ["node", "measure.mjs"]`) with --spec and --out, then record its bundle as `checks record` does
+    Run {
+        spec: PathBuf,
+        /// N or `next` (one more than the latest round of the spec's rubric and repo)
+        #[arg(long, default_value = "next")]
+        round: String,
+        #[arg(long)]
+        by: String,
+        #[arg(long)]
+        date: Option<String>,
+        /// also store each page's raw HTML (prunable)
+        #[arg(long = "keep-html")]
+        keep_html: bool,
+        /// a run of this round exists: record the next version of it
+        #[arg(long)]
+        rerun: bool,
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+        /// keep the driver's bundle in this folder (default: a temporary folder removed after)
+        #[arg(long = "keep-bundle")]
+        keep_bundle: Option<PathBuf>,
+        /// only these subjects (repeatable)
+        #[arg(long)]
+        only: Vec<String>,
+    },
+    /// Record a measured bundle (`check-measured/1`: DIR/measured.json and its files): blobs stored once, values scored by the spec's bands, one run, one evidence manifest, fact sets
+    Record {
+        spec: PathBuf,
+        #[arg(long)]
+        measured: PathBuf,
+        #[arg(long, default_value = "next")]
+        round: String,
+        #[arg(long)]
+        by: String,
+        #[arg(long)]
+        date: Option<String>,
+        #[arg(long = "keep-html")]
+        keep_html: bool,
+        #[arg(long)]
+        rerun: bool,
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+    },
+    /// Import a REA evidence bundle (REA's `export_evidence_bundle`, evidence_format 2) as fact sets of one subject: each fact
+    /// cites REA's own `ev_` id with REA's authority, confidence and limitations; a manifest records the REA version, the
+    /// format and the bundle's sha256. REA is optional: the built-in driver (`checks run`) needs none
+    #[command(name = "import-rea")]
+    ImportRea {
+        bundle: PathBuf,
+        /// the subject of every record no --origin rule names (e.g. ours)
+        #[arg(long)]
+        item: Option<String>,
+        /// ORIGIN=ITEM (repeatable): the records of a site belong to that subject, when one REA session captured several
+        /// (e.g. --origin https://site-b.example=siteb); a record of an origin no rule names, with no --item, is listed unmapped
+        #[arg(long)]
+        origin: Vec<String>,
+        /// the page name in the fact keys (default: the last path segment of each captured URL)
+        #[arg(long)]
+        page: Option<String>,
+        /// the page type of every record (home, category, event, market-binary, ...): facts keyed `<type>.<fact>`; default the
+        /// store's `facts page-type` rules by URL, else `<page>.<viewport>.` keys
+        #[arg(long = "page-type")]
+        page_type: Option<String>,
+        /// the viewport the bundle was captured in (desktop, phone, 1280x900), when the bundle does not say: every fact carries it,
+        /// so a phone capture of the same page is compared as a cell of its own
+        #[arg(long)]
+        viewport: Option<String>,
+        /// real | sample | mockup
+        #[arg(long, default_value = "real")]
+        tag: String,
+        #[arg(long)]
+        by: String,
+        /// N or `next` (default next, per facet)
+        #[arg(long)]
+        round: Option<String>,
+        #[arg(long)]
+        date: Option<String>,
+        /// the REA release that exported the bundle (the bundle names none); default: the installed REA, if any
+        #[arg(long = "rea-version")]
+        rea_version: Option<String>,
+        #[arg(long)]
+        rerun: bool,
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum SnapshotCmd {
+    /// The stored snapshots: id, page, viewport, time, request count, complete, whether the HAR is still held
+    List {
+        #[arg(long)]
+        item: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Did the page change? `diff A B` (two ids), `diff A` (the latest two of A's page), or `diff ITEM PAGE@VIEWPORT`
+    Diff {
+        a: String,
+        b: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum EvidenceCmd {
+    /// Per cell: the description, value, score, verdict, and per context the time, viewport, theme, selector and the crop and HTML files
+    Show {
+        /// a run id, or a rubric (its latest run with evidence)
+        run: String,
+        #[arg(long)]
+        item: Option<String>,
+        #[arg(long)]
+        dimension: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// The context blobs (page shots, full-page HTML) of rounds older than the last N per rubric; crops and snippets stay. A plan unless --apply
+    Prune {
+        #[arg(long = "keep-rounds")]
+        keep_rounds: u32,
+        #[arg(long)]
+        apply: bool,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum FactsCmd {
+    /// Record `fact-import/1` sets (one object or an array: item, facet, tag, date, facts [{key, value, evidence, confidence, authority, note}])
+    Import {
+        file: PathBuf,
+        #[arg(long)]
+        by: String,
+        /// N or `next` (default: the file's round, else next)
+        #[arg(long)]
+        round: Option<String>,
+        #[arg(long)]
+        rerun: bool,
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+    },
+    /// Per subject and facet: the latest set of every source combined (sources listed, cells two sources disagree on counted)
+    List {
+        #[arg(long)]
+        item: Option<String>,
+        #[arg(long)]
+        facet: Option<String>,
+        /// the latest set alone, as before sources were combined
+        #[arg(long = "latest-only")]
+        latest_only: bool,
+    },
+    /// One subject's facts, combined across sources, in reading order (facet, viewport, region, column, order, key), with
+    /// position, state, variant, seen-at and source: `facts query --item ref --facet nav --region header`
+    Query {
+        #[arg(long)]
+        item: String,
+        #[arg(long)]
+        facet: Option<String>,
+        /// a key glob (`*` any run): `portfolio.*`
+        #[arg(long)]
+        key: Option<String>,
+        /// facts of this viewport and facts that hold in every viewport
+        #[arg(long)]
+        viewport: Option<String>,
+        /// facts of this state and facts that hold in every state
+        #[arg(long)]
+        state: Option<String>,
+        /// facts of this combination and facts that hold in every one
+        #[arg(long)]
+        variant: Option<String>,
+        /// only facts placed in this region (header, nav, main, side, footer, toolbar, sheet, modal, overlay)
+        #[arg(long)]
+        region: Option<String>,
+        /// only facts whose value holds this text (a list element equal to it, or a text containing it)
+        #[arg(long)]
+        contains: Option<String>,
+        #[arg(long = "latest-only")]
+        latest_only: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// What changed for a subject since a date (`2026-12-01`), a round (`r3`) or the latest set of another subject
+    /// (`item:ours`: their side since our last capture): per cell added, gone or changed, with seen-at
+    Changes {
+        #[arg(long)]
+        item: String,
+        #[arg(long)]
+        since: String,
+        #[arg(long)]
+        facet: Option<String>,
+        #[arg(long = "latest-only")]
+        latest_only: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// The parity register of a pair: element, theirs (position | content), ours, status (match, close, gap, deliberate,
+    /// ours_extra, later), reason, evidence, seen-at; `--out DIR` writes `<a>-vs-<b>.csv` and `.md`, marked GENERATED
+    Register {
+        a: String,
+        b: String,
+        #[arg(long)]
+        facet: Option<String>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long = "latest-only")]
+        latest_only: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Mark a difference from a reference as kept on purpose (`--reason -` withdraws it); compare and gaps then show it as
+    /// deliberate. `--from FILE` records every declaration of a `parity-deliberate/1` file instead
+    Deliberate {
+        #[arg(long, required_unless_present = "from")]
+        facet: Option<String>,
+        #[arg(long, required_unless_present = "from")]
+        key: Option<String>,
+        /// the reference it differs from (default every reference)
+        #[arg(long)]
+        item: Option<String>,
+        #[arg(long, required_unless_present = "from")]
+        reason: Option<String>,
+        /// deliberate (default), later or ours_extra
+        #[arg(long)]
+        status: Option<String>,
+        /// a `parity-deliberate/1` file: `{schema, entries: [{facet, key, status, reason, their_position, their_content, ours_position, ours_content, evidence}]}`
+        #[arg(long, conflicts_with_all = ["facet", "key", "reason", "status"])]
+        from: Option<PathBuf>,
+        #[arg(long)]
+        by: String,
+    },
+    /// Map a URL pattern (`*` = any run) to a page type, for one subject or all: `checks import-rea` then keys that page's facts
+    /// `<type>.<fact>` so ours and a reference align by type (`--type -` withdraws)
+    #[command(name = "page-type")]
+    PageType {
+        #[arg(long)]
+        pattern: String,
+        /// home | category | event | market-binary | market-multi | market-ladder | market-timed | sports-game | search | leaderboard | profile
+        #[arg(long = "type")]
+        ty: String,
+        #[arg(long)]
+        item: Option<String>,
+        #[arg(long)]
+        by: String,
+    },
+    /// The page-type rules in force
+    #[command(name = "page-types")]
+    PageTypes,
+}
+
+#[derive(Subcommand)]
 enum DecisionCmd {
     /// Record a decision: who (--by), why, and what it loosens: a rubric (--rule BASE --to HEAD [--dimension D]..) or a rule (--rule ID --from-version N --to-version M)
     Add {
@@ -362,6 +751,27 @@ fn verb(c: &Cmd) -> &'static str {
         Cmd::Rubric { .. } => "rubric-add",
         Cmd::Rubrics => "rubrics",
         Cmd::Score { .. } => "score",
+        Cmd::Checks { what: ChecksCmd::Run { .. } } => "checks-run",
+        Cmd::Checks { what: ChecksCmd::Record { .. } } => "checks-record",
+        Cmd::Checks { what: ChecksCmd::ImportRea { .. } } => "checks-import-rea",
+        Cmd::Evidence { what: EvidenceCmd::Show { .. } } => "evidence-show",
+        Cmd::Evidence { what: EvidenceCmd::Prune { .. } } => "evidence-prune",
+        Cmd::Snapshot { what: SnapshotCmd::List { .. } } => "snapshot-list",
+        Cmd::Snapshot { what: SnapshotCmd::Diff { .. } } => "snapshot-diff",
+        Cmd::Status { .. } => "status",
+        Cmd::Overview { .. } => "overview",
+        Cmd::Diff { .. } => "diff",
+        Cmd::Gaps { .. } => "gaps",
+        Cmd::History { .. } => "history",
+        Cmd::Facts { what: FactsCmd::Import { .. } } => "facts-import",
+        Cmd::Facts { what: FactsCmd::List { .. } } => "facts-list",
+        Cmd::Facts { what: FactsCmd::Query { .. } } => "facts-query",
+        Cmd::Facts { what: FactsCmd::Changes { .. } } => "facts-changes",
+        Cmd::Facts { what: FactsCmd::Register { .. } } => "facts-register",
+        Cmd::Facts { what: FactsCmd::Deliberate { .. } } => "facts-deliberate",
+        Cmd::Facts { what: FactsCmd::PageType { .. } } => "facts-page-type",
+        Cmd::Facts { what: FactsCmd::PageTypes } => "facts-page-types",
+        Cmd::Compare { .. } => "compare",
         Cmd::Runs { .. } => "runs",
         Cmd::Show { .. } => "show",
         Cmd::Gap { .. } => "gap",
@@ -400,13 +810,13 @@ fn answer(cli: &Cli, root: &Path, rr: Option<&Path>) -> Result<Value> {
         Cmd::Repos => plain(improve::repos(root)?),
         Cmd::Rubric { what: RubricCmd::Add { file, by, dry_run } } => plain(reviews::rubric_add(root, rr, file, by, *dry_run)?),
         Cmd::Rubrics => plain(reviews::rubrics(root, rr)?),
-        Cmd::Score { file, rubric, repo, by, sha, juror, model, kind, round, date, evidence_base, alias, supersedes, findings, ui_root, dry_run, redact } => plain(reviews::import(
+        Cmd::Score { file, rubric, repo, by, sha, juror, model, kind, round, date, evidence_base, alias, supersedes, findings, ui_root, captures, dry_run, redact, rerun, only_listed, label } => plain(reviews::import(
             root,
             rr,
             &reviews::ImportOpts {
                 file,
                 rubric,
-                repo,
+                repo: repo.as_deref().or(label.as_deref()).unwrap_or(if captures.is_some() { "captures" } else { "files" }),
                 by,
                 sha: sha.as_deref(),
                 juror: juror.as_deref(),
@@ -419,9 +829,103 @@ fn answer(cli: &Cli, root: &Path, rr: Option<&Path>) -> Result<Value> {
                 supersedes: supersedes.as_deref(),
                 findings: findings.as_deref(),
                 ui_root: ui_root.as_deref(),
+                captures: captures.as_deref(),
                 dry_run: *dry_run,
                 redact: *redact,
+                detached: repo.is_none() && captures.is_none(),
+                rerun: *rerun,
+                only_listed: *only_listed,
             },
+        )?),
+        Cmd::Checks { what: ChecksCmd::Run { spec, round, by, date, keep_html, rerun, dry_run, keep_bundle, only } } => plain(checks::run(
+            root,
+            rr,
+            &checks::RunOpts {
+                record: checks::RecordOpts { spec, measured: Path::new(""), round, by, date: date.as_deref(), keep_html: *keep_html, rerun: *rerun, dry_run: *dry_run },
+                keep_bundle: keep_bundle.as_deref(),
+                only,
+            },
+        )?),
+        Cmd::Checks { what: ChecksCmd::Record { spec, measured, round, by, date, keep_html, rerun, dry_run } } => {
+            plain(checks::record(root, rr, &checks::RecordOpts { spec, measured, round, by, date: date.as_deref(), keep_html: *keep_html, rerun: *rerun, dry_run: *dry_run })?)
+        }
+        Cmd::Checks { what: ChecksCmd::ImportRea { bundle, item, origin, page, page_type, viewport, tag, by, round, date, rea_version, rerun, dry_run } } => plain(rea::import(
+            root,
+            rr,
+            &rea::ImportOpts {
+                bundle,
+                item: item.as_deref(),
+                origins: origin,
+                page: page.as_deref(),
+                page_type: page_type.as_deref(),
+                viewport: viewport.as_deref(),
+                tag,
+                by,
+                round: round.as_deref(),
+                date: date.as_deref(),
+                rea_version: rea_version.as_deref(),
+                rerun: *rerun,
+                dry_run: *dry_run,
+            },
+        )?),
+        Cmd::Evidence { what: EvidenceCmd::Show { run, item, dimension, .. } } => plain(evidence::show(root, rr, run, item.as_deref(), dimension.as_deref())?),
+        Cmd::Evidence { what: EvidenceCmd::Prune { keep_rounds, apply, .. } } => plain(evidence::prune(root, rr, *keep_rounds, *apply)?),
+        Cmd::Snapshot { what: SnapshotCmd::List { item, .. } } => plain(snapshot::list(root, rr, item.as_deref())?),
+        Cmd::Snapshot { what: SnapshotCmd::Diff { a, b, .. } } => plain(snapshot::diff(root, rr, a, b.as_deref())?),
+        Cmd::Status { item, category, top, .. } => plain(query::status(root, rr, item.as_deref(), category.as_deref(), *top)?),
+        Cmd::Overview { .. } => plain(query::overview(root, rr)?),
+        Cmd::Diff { rubric, round, item, all, .. } => plain(query::diff(root, rr, rubric.as_deref(), round[0], round[1], item.as_deref(), *all)?),
+        Cmd::Gaps { top, item, category, facets: f, ours, refs, .. } => {
+            let refs: Vec<String> = if refs.is_empty() && *f {
+                let l = facts::list(root, rr, None, None, false)?;
+                let mut v: Vec<String> = l["items"].as_array().into_iter().flatten().filter_map(|x| x["item"].as_str()).filter(|x| x != ours).map(String::from).collect();
+                v.dedup();
+                v
+            } else {
+                refs.clone()
+            };
+            plain(query::gaps(root, rr, *top, item.as_deref(), category.as_deref(), f.then_some((ours.as_str(), refs.as_slice())))?)
+        }
+        Cmd::History { item, dimension, .. } => plain(query::history(root, rr, item, dimension.as_deref())?),
+        Cmd::Facts { what: FactsCmd::Import { file, by, round, rerun, dry_run } } => plain(facts::import(root, rr, file, by, round.as_deref(), *rerun, *dry_run)?),
+        Cmd::Facts { what: FactsCmd::List { item, facet, latest_only } } => plain(facts::list(root, rr, item.as_deref(), facet.as_deref(), *latest_only)?),
+        Cmd::Facts { what: FactsCmd::Query { item, facet, key, viewport, state, variant, region, contains, latest_only, .. } } => plain(parity::query(
+            root,
+            rr,
+            &parity::QueryOpts {
+                item,
+                facet: facet.as_deref(),
+                key: key.as_deref(),
+                viewport: viewport.as_deref(),
+                state: state.as_deref(),
+                variant: variant.as_deref(),
+                region: region.as_deref(),
+                contains: contains.as_deref(),
+                latest_only: *latest_only,
+            },
+        )?),
+        Cmd::Facts { what: FactsCmd::Changes { item, since, facet, latest_only, .. } } => plain(parity::changes(root, rr, item, facet.as_deref(), since, *latest_only)?),
+        Cmd::Facts { what: FactsCmd::Register { a, b, facet, out, latest_only, .. } } => plain(parity::register(root, rr, a, b, facet.as_deref(), out.as_deref(), *latest_only)?),
+        Cmd::Facts { what: FactsCmd::Deliberate { from: Some(file), item, by, .. } } => plain(facts::deliberate_from(root, rr, file, item.as_deref(), by)?),
+        Cmd::Facts { what: FactsCmd::Deliberate { facet, key, item, reason, status, by, .. } } => plain(facts::deliberate_with(
+            root,
+            rr,
+            facet.as_deref().unwrap_or(""),
+            key.as_deref().unwrap_or(""),
+            item.as_deref(),
+            reason.as_deref().unwrap_or(""),
+            by,
+            status.as_deref(),
+        )?),
+        Cmd::Facts { what: FactsCmd::PageType { pattern, ty, item, by } } => plain(comparegraph_score::anatomy::add_type(root, rr, pattern, ty, item.as_deref(), by)?),
+        Cmd::Facts { what: FactsCmd::PageTypes } => plain(comparegraph_score::anatomy::list_types(root, rr)),
+        Cmd::Compare { a, b, facet, key, viewport, state, variant, status, latest_only, .. } => plain(facts::compare_with(
+            root,
+            rr,
+            a,
+            b,
+            facet.as_deref(),
+            &facts::CmpOpts { latest_only: *latest_only, key: key.clone(), viewport: viewport.clone(), state: state.clone(), variant: variant.clone(), status: status.clone() },
         )?),
         Cmd::Runs { rubric, repo, limit } => plain(reviews::runs(root, rr, rubric.as_deref(), repo.as_deref(), *limit)?),
         Cmd::Show { run } => plain(reviews::show(root, rr, run)?),
@@ -523,6 +1027,26 @@ fn print_plain(cli: &Cli, root: &Path) -> Option<String> {
     }
 }
 
+type Render = fn(&Value) -> String;
+fn text_renderer(c: &Cmd) -> Option<Render> {
+    match c {
+        Cmd::Status { json: false, .. } => Some(query::status_text),
+        Cmd::Overview { json: false } => Some(query::overview_text),
+        Cmd::Diff { json: false, .. } => Some(query::diff_text),
+        Cmd::Gaps { json: false, .. } => Some(query::gaps_text),
+        Cmd::History { json: false, .. } => Some(query::history_text),
+        Cmd::Compare { json: false, .. } => Some(facts::compare_text),
+        Cmd::Facts { what: FactsCmd::Query { json: false, .. } } => Some(parity::query_text),
+        Cmd::Facts { what: FactsCmd::Changes { json: false, .. } } => Some(parity::changes_text),
+        Cmd::Facts { what: FactsCmd::Register { json: false, .. } } => Some(parity::register_text),
+        Cmd::Evidence { what: EvidenceCmd::Show { json: false, .. } } => Some(evidence::show_text),
+        Cmd::Snapshot { what: SnapshotCmd::List { json: false, .. } } => Some(snapshot::list_text),
+        Cmd::Snapshot { what: SnapshotCmd::Diff { json: false, .. } } => Some(snapshot::diff_text),
+        Cmd::Evidence { what: EvidenceCmd::Prune { json: false, .. } } => Some(|v: &Value| format!("{}\n", serde_json::to_string_pretty(v).unwrap())),
+        _ => None,
+    }
+}
+
 /// What one run of the binary prints and its exit code.
 pub struct Outcome {
     pub stdout: String,
@@ -537,6 +1061,16 @@ where
     I: IntoIterator<Item = T>,
     T: Into<std::ffi::OsString> + Clone,
 {
+    // the command line is a large derive: an unoptimised build overflows Windows' 1 MiB main-thread stack while parsing it, so
+    // the verb runs on a thread of its own with room to spare
+    let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
+    match std::thread::Builder::new().name("scoregraph".into()).stack_size(16 << 20).spawn(move || run_parsed(args)) {
+        Ok(h) => h.join().unwrap_or_else(|_| Outcome { stdout: String::new(), stderr: "scoregraph: the command panicked\n".into(), code: 101 }),
+        Err(e) => Outcome { stdout: String::new(), stderr: format!("scoregraph: cannot start the command thread: {e}\n"), code: 1 },
+    }
+}
+
+fn run_parsed(args: Vec<std::ffi::OsString>) -> Outcome {
     let cli = match Cli::try_parse_from(args) {
         Ok(c) => c,
         Err(e) => {
@@ -550,6 +1084,10 @@ where
         return Outcome { stdout: page, stderr: String::new(), code: 0 };
     }
     let res = run(&cli);
+    // the reading verbs answer in text for a person unless --json; an error is always the envelope
+    if let (Ok((v, code)), Some(render)) = (&res, text_renderer(&cli.cmd)) {
+        return Outcome { stdout: render(v), stderr: String::new(), code: *code };
+    }
     let stdout = format!("{}
 ", envelope(verb(&cli.cmd), &res));
     match &res {

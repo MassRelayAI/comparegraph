@@ -18,7 +18,7 @@
   <a href="docs/reports/README.md">Reports</a>
 </p>
 
-<!-- sources: Cargo.toml (licence, rust-version); docs/catalog.json (54 tools); walker.rs language_for (29 languages); application/setup.rs (12 clients, the Agents table order); .github/workflows/ci.yml; release.yml (five platform builds, SHA256SUMS); docs/assets/hero.svg (cells from fixtures/gold-map, final rows); docs/reports/2026-10-24-first-result-time.md (times); docs/assets/ui.svg (numbers from the golden tests/golden/ui/diff-room.json: layoutDiff nav columns 3 vs 1, primaries 0 vs 1; styleDiff type sizes 11 vs 6, colours 23 vs 12, onScale4 0.71 vs 0.96) -->
+<!-- sources: Cargo.toml (licence, rust-version); docs/catalog.json (67 tools); walker.rs language_for (29 languages); application/setup.rs (12 clients, the Agents table order); .github/workflows/ci.yml; release.yml (five platform builds, SHA256SUMS); docs/assets/hero.svg (cells from fixtures/gold-map, final rows); docs/reports/2026-10-24-first-result-time.md (times); docs/assets/ui.svg (numbers from the golden tests/golden/ui/diff-room.json: layoutDiff nav columns 3 vs 1, primaries 0 vs 1; styleDiff type sizes 11 vs 6, colours 23 vs 12, onScale4 0.71 vs 0.96) -->
 
 You keep clones of the projects you care about, your own and other people's, and you write down the features you want to compare. CompareGraph reads every clone into one graph and helps you, or your coding agent, fill in a table of features against repositories. Each answer is `has`, `partial` or `none`, and each points at the code, or at the search that found nothing. It also compares screens, not only code: the same page in two products, measured from its structure, with screenshots as context ([below](#compare-screens-not-only-code)). It is free and open source (Apache-2.0), one program on your machine; it reads clones and never runs them, and the engine never calls an AI model or the network.
 
@@ -56,7 +56,7 @@ irm https://raw.githubusercontent.com/MassRelayAI/comparegraph/main/scripts/inst
 
 **Homebrew**, macOS and Linux: `brew install massrelayai/tap/comparegraph`.
 
-**npm**, any of the five platforms with Node 18 or newer (the package wraps the same release binaries): `npx -y @MassRelayAI/comparegraph --version`, or `npm i -g @MassRelayAI/comparegraph`.
+**npm**, any of the five platforms with Node 18 or newer (the package wraps the same release binaries): `npx -y @massrelayai/comparegraph --version`, or `npm i -g @massrelayai/comparegraph`.
 
 **By hand:** `comparegraph-<platform>` and `SHA256SUMS` from the [latest release](https://github.com/MassRelayAI/comparegraph/releases/latest); check with `sha256sum -c --ignore-missing SHA256SUMS`. From source, anywhere Rust 1.85 or newer runs: `cargo install --locked --git https://github.com/MassRelayAI/comparegraph comparegraph` (`--locked` matters: the Perl grammar's newest release on crates.io is yanked, and only `Cargo.lock` resolves).
 
@@ -301,20 +301,27 @@ comparegraph reviews trend --rubric shop-review                              # t
 comparegraph reviews check                                                   # pins, references and fix commits still hold; aged_cells is the re-score list
 ```
 
+The scores CSV has an item column (`item` or the rubric's item noun), `dimension`, `score`, and optionally `evidence`, `note`, `refs`, `sha`, `juror`, `feature`. `note` is the cell's prose; `evidence` may hold a citation such as `capture:ui/app/design/home-390x844-ref.json#button#buy`, which is stored as a cited reference. Without a `juror` column or `--juror`, `--by` is the juror. A rubric starts with a front matter (`rubric`, `kind`, `item`, `scale_min`, `scale_max`, `target`, optional `aggregate` and `description`; `reviews rubric --help` lists them) and a table of dimensions; a score outside `scale_min..scale_max` is refused.
+
 Add `--dry-run` to `rubric add` or `import` to check without writing. A synthetic rubric and scores file are in `fixtures/reviews/`; flags, file formats and `reviews export` are in [Commands](docs/commands.md#scored-reviews); the design is [`docs/dev/scored-reviews.md`](docs/dev/scored-reviews.md).
 
-## What's new in 0.1.4
+## Check runs and evidence
 
-**Say how much of a feature is real.** A claim can carry a `--surface` (`real`, `sample`, `mockup`, `missing`) and a `--layer` (`backend`, `web`, `phone`). Each layer is its own series, and only `real` counts as `has`: a `sample` reads `partial`, a `mockup` or `missing` reads `none`. Older claims have neither tag and read as before. `parity` answers "where has the phone fallen behind the web" per feature, with counts (`same`, `web_ahead`, `phone_ahead`); it is also an MCP tool.
+A check run measures pages instead of asking a juror. A **check spec** (`check-spec/1`, JSON) names the subjects, pages, viewports, themes and measures, and per measure the bands that turn a value into a score; the spec's sha256 is the run's model (`threshold_scores`). A measure with no bands, or a subject marked `"scored": false`, gives a **measured** cell: a value, no score. CompareGraph scores, stores the rounds, ranks the gaps and compares; the evidence comes from one of two providers:
+
+- **Built-in (default, no extra install):** `tools/checks/measure.mjs` (Playwright, headless, temporary profile; refuses the ports in its `BANNED_PORTS`). The only provider that measures how a page looks: type sizes, colours, the 4 px grid, radii, shadows, contrast, tap targets, px to the first content, with a cropped screenshot and a trimmed snippet per cell. Its page shots, HAR snapshots (`"snapshot": true`, `"replay": true`, `snapshot list|diff`) and flow runner keep working; it is frozen (bug fixes only).
+- **REA (optional):** [REA](https://github.com/morluto/rea) captures and keeps the evidence (page inspections, screenshots, scripted flows, replayable environments, closed-site bundle analysis); `checks import-rea BUNDLE --item I --by W` turns its evidence bundle into fact sets that cite REA's own `ev_` ids, with the REA version and the bundle's sha256 in a manifest. Prefer REA for flows, replay and closed-site analysis. `doctor` says whether REA is installed and which version.
 
 ```bash
-comparegraph claim ours chat.send has --author me --at web/src/Chat.tsx:40-60  --layer web   --surface real
-comparegraph claim ours chat.send has --author me --at phone/Chat.tsx:10-30     --layer phone --surface sample
-comparegraph matrix chat --layer phone     # the phone claim only: this cell reads partial
-comparegraph parity chat                   # per feature: backend, web, phone, and which front end is ahead
+comparegraph checks run design.json --round next --by me              # built-in: measure, store, score by the bands, record
+comparegraph checks import-rea explore.bundle.json --item ours --by me # REA: facts from its evidence bundle, cited by ev_ id
+comparegraph status                                                    # per category and item: weighted mean vs target
+comparegraph gaps --top 10 --facets                                    # largest weighted gaps, then where ours differs from the references
+comparegraph compare ours ref --facet nav                              # facts side by side, each with its evidence
+comparegraph evidence show chk-design --item ours                      # per cell: description, value, time, viewport, crop, snippet
 ```
 
-**Follow an HTTP call across languages.** A build links a route registered on the server (axum, express, fastapi) to the client calls that name its path and to its handler. Every such edge is confidence 0.5, a match by name across files, never 1.0; a route nobody calls is a list to read, not a verdict. `impact`, `traverse` and `dead-code` follow these edges; details in [`docs/commands.md`](docs/commands.md).
+The queries are MCP tools too (`comparegraph_status`, `_overview`, `_diff`, `_gaps`, `_history`, `_evidence_show`, `_compare`, `_facts_list`, `_snapshot_list`, `_snapshot_diff`). The engine makes no network call: it spawns the driver a spec names, or reads a file. **Subject facts** (`nav`, `tokens`, `layout`, `cards`, `flows`, `shapes`) come from either provider or from `facts import` (`fact-import/1`); `compare A B` says `same`, `differs`, `only_a`, `only_b`, `unknown` (never observed: not absent) or `deliberate` (`facts deliberate --facet F --key K --reason R`). Storage, the providers side by side, what each import derives and how to take a REA upgrade: [`docs/dev/evidence-model.md`](docs/dev/evidence-model.md). What changed since the last release: [`CHANGELOG.md`](CHANGELOG.md#unreleased).
 
 ## Keeping the store safe
 
@@ -352,7 +359,7 @@ Global options `--root` and `--pretty`, then verbs in four groups: build and ins
 
 ### MCP tools
 
-`comparegraph mcp` serves 54 tools over stdio (53 read-only, one write: `comparegraph_claim`); there is deliberately no `decide` tool. [MCP tools](docs/mcp-tools.md) has the table; `docs/catalog.json` is the machine-readable source and `catalog --check` guards it in CI.
+`comparegraph mcp` serves 67 tools over stdio (66 read-only, one write: `comparegraph_claim`); there is deliberately no `decide` tool. [MCP tools](docs/mcp-tools.md) has the table; `docs/catalog.json` is the machine-readable source and `catalog --check` guards it in CI.
 
 ### The vault, configuration, library
 
@@ -599,9 +606,9 @@ Nothing below exists yet, and the maintainer decides the order. Full list with t
 | [`docs/dev/language-fixtures.md`](docs/dev/language-fixtures.md) | One fixture per grammar, the committed digests, how to re-gold after a grammar bump |
 | [`docs/usage.md`](docs/usage.md) | What you get, configuration, the vault, library usage |
 | [`docs/commands.md`](docs/commands.md) | The CLI reference |
-| [`docs/mcp-tools.md`](docs/mcp-tools.md) | The 54 MCP tools |
+| [`docs/mcp-tools.md`](docs/mcp-tools.md) | The 67 MCP tools |
 | [`docs/faq.md`](docs/faq.md), [`docs/troubleshooting.md`](docs/troubleshooting.md) | Questions and fixes |
-| [`docs/catalog.json`](docs/catalog.json) | The 54 MCP tools and 25 error codes, generated and CI-checked |
+| [`docs/catalog.json`](docs/catalog.json) | The 67 MCP tools and 25 error codes, generated and CI-checked |
 | [`docs/decisions.md`](docs/decisions.md) | Every provisional choice, the alternative, and what would change it |
 | [`docs/design.md`](docs/design.md) | The design |
 | [`docs/roadmap.md`](docs/roadmap.md) | What comes next and what each plan left behind, with the measurement behind every item |

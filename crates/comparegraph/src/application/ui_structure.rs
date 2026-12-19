@@ -101,16 +101,6 @@ fn pair<'a>(v: &[&'a DesignSnapshot]) -> Option<(&'a DesignSnapshot, &'a DesignS
     })?;
     Some((wide, narrow))
 }
-fn pick<'a>(v: &[&'a DesignSnapshot], phone: bool) -> Option<&'a DesignSnapshot> {
-    v.iter()
-        .copied()
-        .filter(|s| s.is_phone() == phone)
-        .max_by(|a, b| {
-            a.width
-                .partial_cmp(&b.width)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
-}
 fn by_screen<'a>(l: &'a Loaded, screen: Option<&str>) -> BTreeMap<String, Vec<&'a DesignSnapshot>> {
     let mut m: BTreeMap<String, Vec<&DesignSnapshot>> = BTreeMap::new();
     for (_, s) in &l.snaps {
@@ -130,6 +120,7 @@ pub fn structure(
     product: &str,
     screen: Option<&str>,
     viewport: Option<&str>,
+    archetype: Option<&str>,
 ) -> Result<Value> {
     let (l, lim) = load(root, product, max_nodes)?;
     let groups = by_screen(&l, screen);
@@ -161,14 +152,9 @@ pub fn structure(
         {
             let st = derive_structure(s);
             let comps = components(s);
-            let class = if s.is_phone() { "phone" } else { "desktop" };
-            let checks = s
-                .archetype
-                .as_deref()
-                .and_then(|a| archetypes.pointer(&format!("/archetypes/{a}/structure/{class}")))
-                .map(|l| check_limits(&st, l));
+            let j = judge(s, &st, &archetypes, archetype);
             caps.push(json!({
-                "viewport": s.viewport, "structureChecks": checks, "structure": st, "tokens": tokens(s),
+                "viewport": s.viewport, "archetype": j.archetype, "archetypeSource": j.source, "structureChecks": j.checks, "structureChecksNote": j.note, "structure": st, "tokens": tokens(s),
                 "components": { "groups": comps.len(), "top": comps.iter().take(10).collect::<Vec<_>>() },
                 "image": s.image, "completeness": s.completeness,
             }));
@@ -186,55 +172,68 @@ pub fn structure(
         }
     }
     for (_, s) in &l.snaps {
-        if s.completeness.truncated || !s.completeness.missed.is_empty() {
-            extra.push(Limitation::new(
-                "capture_incomplete",
-                format!(
-                    "{} {}: truncated {}, missed: {}",
-                    s.screen,
-                    s.viewport,
-                    s.completeness.truncated,
-                    s.completeness.missed.join(", ")
-                ),
-            ));
-        }
+        capture_limitations(s, &mut extra);
     }
     Ok(
         json!({ "schema": STRUCTURE_SCHEMA, "product": product, "items": items, "limitation_items": lims(&extra) }),
     )
 }
 
-/// `ui structure-diff --ours P --ref Q`: shared screens compared per viewport class and by their desktop-to-phone transitions.
+/// the widest capture of a width class
+fn widest_of_class<'a>(v: &[&'a DesignSnapshot], class: &str) -> Option<&'a DesignSnapshot> {
+    v.iter().copied().filter(|s| s.width_class() == class).max_by(|a, b| a.width.partial_cmp(&b.width).unwrap_or(std::cmp::Ordering::Equal))
+}
+/// `ui structure-diff --ours P --ref Q [--pair OURS=THEIRS ...]`: screens compared per width class (phone, tablet, desktop) and by their
+/// desktop-to-phone transitions. A screen is paired with the reference screen of the same name, or of the name `--pair` gives; within a
+/// screen the widest capture of each class is paired, and the pairing (both viewports, both widths) is stated on the row.
 pub fn structure_diff_verb(
     root: &Path,
     max_nodes: usize,
     ours: &str,
     refp: &str,
     screen: Option<&str>,
+    pairs: &[(String, String)],
 ) -> Result<Value> {
     let (lo, mut lim) = load(root, ours, max_nodes)?;
     let (lr, l2) = load(root, refp, max_nodes)?;
     lim.extend(l2);
-    let (go, gr) = (by_screen(&lo, screen), by_screen(&lr, screen));
+    let (go, gr) = (by_screen(&lo, screen), by_screen(&lr, None));
+    let ref_name_of = |scr: &str| -> String { pairs.iter().find(|(o, _)| o == scr).map_or_else(|| scr.to_string(), |(_, t)| t.clone()) };
+    for (o, t) in pairs {
+        if !lo.snaps.iter().any(|(_, s)| &s.screen == o) {
+            lim.push(Limitation::new("pair_unknown", format!("--pair {o}={t}: `{ours}` has no design copy of screen `{o}`")));
+        }
+        if !lr.snaps.iter().any(|(_, s)| &s.screen == t) {
+            lim.push(Limitation::new("pair_unknown", format!("--pair {o}={t}: `{refp}` has no design copy of screen `{t}`")));
+        }
+    }
     let mut items = vec![];
     let mut only_ours = vec![];
+    let mut used_ref: Vec<String> = vec![];
     for (k, vo) in &go {
         let scr = k.split('|').next().unwrap_or(k);
-        let Some((_, vr)) = gr.iter().find(|(kk, _)| kk.split('|').next() == Some(scr)) else {
+        let rname = ref_name_of(scr);
+        let found = gr.iter().find(|(kk, _)| kk.split('|').next() == Some(rname.as_str()));
+        let Some((_, vr)) = found else {
             only_ours.push(scr.to_string());
             continue;
         };
+        used_ref.push(rname.clone());
         let mut rows = vec![];
-        for (class, want_phone) in [("desktop", false), ("phone", true)] {
-            match (pick(vo, want_phone), pick(vr, want_phone)) {
+        for class in ["desktop", "tablet", "phone"] {
+            match (widest_of_class(vo, class), widest_of_class(vr, class)) {
                 (Some(a), Some(b)) => {
                     let (sa, sb) = (derive_structure(a), derive_structure(b));
-                    rows.push(json!({ "class": class, "ours": a.viewport, "ref": b.viewport, "differences": structure_diff(&sa, &sb), "oursStructure": summary(&sa), "refStructure": summary(&sb) }));
+                    let delta = (a.width - b.width).abs();
+                    let pairing = format!("{class}: ours {} ({} px) paired with ref {} ({} px){}", a.viewport, a.width, b.viewport, b.width, if delta > 0.0 { format!(", {delta} px apart") } else { String::new() });
+                    if delta > 0.0 {
+                        lim.push(Limitation::new("viewport_width_differs", format!("screen `{scr}`: {pairing}: columns and widths may differ for that reason alone")));
+                    }
+                    rows.push(json!({ "class": class, "ours": a.viewport, "ref": b.viewport, "pairing": pairing, "widthDelta": delta, "differences": structure_diff(&sa, &sb), "oursStructure": summary(&sa), "refStructure": summary(&sb) }));
                 }
-                _ => lim.push(Limitation::new(
-                    "one_sided",
-                    format!("screen `{scr}` has no {class} capture on both sides"),
-                )),
+                (None, None) => {}
+                _ if class == "tablet" => {}
+                _ => lim.push(Limitation::new("one_sided", format!("screen `{scr}` has no {class} capture on both sides"))),
             }
         }
         let tdiff = match (pair(vo), pair(vr)) {
@@ -254,22 +253,44 @@ pub fn structure_diff_verb(
             + tdiff
                 .as_ref()
                 .map_or(0, |t| t["differences"].as_array().map_or(0, Vec::len));
-        items.push(json!({ "screen": scr, "viewports": rows, "transitions": tdiff, "differenceCount": total }));
+        items.push(json!({ "screen": scr, "refScreen": rname, "viewports": rows, "transitions": tdiff, "differenceCount": total }));
     }
     let only_ref: Vec<String> = gr
         .keys()
         .map(|k| k.split('|').next().unwrap_or(k).to_string())
-        .filter(|s| !go.keys().any(|k| k.split('|').next() == Some(s.as_str())))
+        .filter(|s| !used_ref.contains(s))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
         .collect();
     if items.is_empty() {
         lim.push(Limitation::new(
             "no_shared_screen",
-            "the two products share no screen with a design copy".to_string(),
+            "the two products share no screen with a design copy (name a pair with --pair OURS=THEIRS)".to_string(),
         ));
     }
     Ok(
         json!({ "schema": STRUCTURE_SCHEMA, "ours": ours, "ref": refp, "items": items, "onlyOurs": only_ours, "onlyRef": only_ref, "limitation_items": lims(&lim) }),
     )
+}
+/// `ui colour-vision FILE --pair SEL_A SEL_B`: two controls of one design copy told apart under simulated protanopia and deuteranopia.
+pub fn colour_vision_verb(file: &Path, a: &str, b: &str) -> Result<Value> {
+    let size = std::fs::metadata(file).map(|m| m.len()).map_err(|e| AppError::NotFound(format!("{}: {e}", file.display())))?;
+    if size > MAX_DESIGN_FILE {
+        return Err(AppError::InvalidArguments(format!("{}: larger than {MAX_DESIGN_FILE} bytes", file.display())));
+    }
+    let text = std::fs::read_to_string(file).map_err(|e| AppError::NotFound(format!("{}: {e}", file.display())))?;
+    let s: DesignSnapshot = serde_json::from_str(&text).map_err(|e| AppError::InvalidArguments(format!("{}: not a design copy: {e}", file.display())))?;
+    let pr = s.problems();
+    if !pr.is_empty() {
+        return Err(AppError::InvalidArguments(format!("{}: {}", file.display(), pr.join("; "))));
+    }
+    let mut v = crate::domain::ui_checks::colour_vision_pair(&s, a, b).map_err(AppError::InvalidArguments)?;
+    let mut extra = vec![];
+    capture_limitations(&s, &mut extra);
+    v["screen"] = json!(s.screen);
+    v["viewport"] = json!(s.viewport);
+    v["limitation_items"] = lims(&extra);
+    Ok(v)
 }
 fn summary(s: &Structure) -> Value {
     json!({ "navPlacement": s.nav_placement, "navColumns": s.nav_columns, "contentColumns": s.content_columns, "masterDetail": s.master_detail, "detailsOpen": s.details_open, "contentMaxWidth": s.content_max_width })
@@ -440,6 +461,75 @@ pub fn flow_map(
     }))
 }
 
+/// The checks of one capture and what they were judged by.
+pub struct Judged {
+    pub archetype: Option<String>,
+    /// capture | flag | inferred
+    pub source: Option<&'static str>,
+    pub checks: Vec<Value>,
+    pub note: Option<String>,
+}
+/// Every structural check of a capture: the archetype's structure limits (archetypes.json, else the built-in ones), the
+/// market-screen checks, the phone checks and the colour-vision check. Always an array, never null: a capture nothing
+/// judged says so in `note`.
+pub fn judge(s: &DesignSnapshot, st: &Structure, archetypes: &Value, flag: Option<&str>) -> Judged {
+    use crate::domain::ui_checks::*;
+    let class = if s.is_phone() { "phone" } else { "desktop" };
+    let (archetype, source) = match (flag, s.archetype.as_deref()) {
+        (Some(a), _) => (Some(a.to_string()), Some("flag")),
+        (None, Some(a)) => (Some(a.to_string()), Some("capture")),
+        (None, None) => match infer_archetype(s, &st.regions) {
+            Some(a) => (Some(a.to_string()), Some("inferred")),
+            None => (None, None),
+        },
+    };
+    let mut checks: Vec<Value> = vec![];
+    let mut note = None;
+    if let Some(a) = &archetype {
+        let lim = archetypes
+            .pointer(&format!("/archetypes/{a}/structure/{class}"))
+            .cloned()
+            .or_else(|| default_structure_limits(a, class));
+        match lim {
+            Some(l) => {
+                // the archetype limits keep their shape (no group): the other checks name theirs
+                // the order ticket's column is not a reading column of a market screen
+                let mut eff = st.clone();
+                if a == MARKET_ARCHETYPE {
+                    eff.content_columns = eff.content_columns.saturating_sub(ticket_columns(s, st));
+                }
+                checks.extend(check_limits(&eff, &l));
+            }
+            None => note = Some(format!("archetype `{a}` has no structure limits for {class} (ui/archetypes.json, or built in): not judged by archetype limits")),
+        }
+        if a == MARKET_ARCHETYPE {
+            checks.extend(market_checks(s, &st.regions));
+        }
+    } else {
+        note = Some("no archetype: pass --archetype, set it at capture (--archetype), or give the page price buttons and a chart to have market-screen inferred; the phone and colour-vision checks below still ran".into());
+    }
+    checks.extend(phone_checks(s, &st.regions));
+    checks.extend(colour_vision_checks(s));
+    Judged { archetype, source, checks, note }
+}
+/// What a capture says about itself: truncation with counts, a loading screen, the capture's own warnings, what it missed.
+pub fn capture_limitations(s: &DesignSnapshot, out: &mut Vec<Limitation>) {
+    use crate::domain::ui_checks::*;
+    if let Some(w) = truncation_warning(s) {
+        out.push(Limitation::new("capture_truncated", w));
+    }
+    if !s.completeness.missed.is_empty() {
+        out.push(Limitation::new("capture_incomplete", format!("{} {}: missed: {}", s.screen, s.viewport, s.completeness.missed.join(", "))));
+    }
+    let sig = loading_signals(s);
+    if looks_loading(s) {
+        let why = if sig.is_empty() { "the capture flagged itself as loading".to_string() } else { sig.join("; ") };
+        out.push(Limitation::new("capture_still_loading", format!("{} {}: looks like a loading screen ({why}); capture again with --wait-for", s.screen, s.viewport)));
+    }
+    for w in &s.warnings {
+        out.push(Limitation::new("capture_warning", format!("{} {}: {w}", s.screen, s.viewport)));
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

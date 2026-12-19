@@ -310,10 +310,12 @@ mod tests {
                     note: String::new(),
                     evidence: "uncited".into(),
                     refs: vec![],
+                    value: None,
                     feature: String::new(),
                 })
                 .collect(),
             findings: vec![],
+            dimensions: vec![],
         }
     }
     fn codes(r: &Report) -> Vec<(i32, &str)> {
